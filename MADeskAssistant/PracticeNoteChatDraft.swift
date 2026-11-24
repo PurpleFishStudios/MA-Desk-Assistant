@@ -656,13 +656,13 @@ enum PracticeNoteTemplate {
     }
 
     private static func title(for narrative: PracticeNoteNarrative) -> String {
+        let code = PracticeCaseCode.make(age: narrative.ageYears, sex: narrative.sex)
         let concern = clip(narrative.concern, 48)
-        if let age = narrative.ageYears, !concern.isEmpty {
-            return clip("\(age)-year-old — \(concern)", 80)
+        if !concern.isEmpty {
+            let shown = concern.prefix(1).uppercased() + String(concern.dropFirst())
+            return clip("\(code) — \(shown)", 80)
         }
-        if !concern.isEmpty { return clip(concern, 80) }
-        if let age = narrative.ageYears { return "\(age)-year-old practice note" }
-        return "Practice note draft"
+        return "\(code) — Practice note"
     }
 
     private static func demographicLine(_ narrative: PracticeNoteNarrative) -> String {
@@ -682,6 +682,28 @@ enum PracticeNoteTemplate {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > limit else { return trimmed }
         return String(trimmed.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}
+
+/// Short fictional case code in the "MB46F" style: two random letters,
+/// then age, then F or M. The letters are random on purpose, never taken
+/// from names or initials in the chat. Unknown age or sex is left out.
+enum PracticeCaseCode {
+    // Excludes I and O so letters are not confused with 1 and 0.
+    private static let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
+
+    static func make(age: Int?, sex: String?) -> String {
+        let prefix = String((0..<2).map { _ in letters.randomElement() ?? "X" })
+        let ageText = age.map(String.init) ?? ""
+        let sexText: String
+        if sex == "female" {
+            sexText = "F"
+        } else if sex == "male" {
+            sexText = "M"
+        } else {
+            sexText = ""
+        }
+        return prefix + ageText + sexText
     }
 }
 

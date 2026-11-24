@@ -16,9 +16,14 @@ struct AppShellView: View {
             }
             .navigationTitle("MA Desk Assistant")
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(DeskBackground())
         } detail: {
             detailView
         }
+        .tint(DeskTheme.accent)
+        .preferredColorScheme(.dark)
+        // Fixed minimum size stays for now; adaptive iPhone/iPad layout is a later step.
         .frame(minWidth: 1_000, minHeight: 740)
         .environment(dictation)
         .task {
@@ -34,16 +39,29 @@ struct AppShellView: View {
     private var detailView: some View {
         switch selectedSection ?? .home {
         case .home:
+            // Home already draws its own background and styling.
             ContentView(assistant: assistant, ai: localAI)
 
-        case .tasks:
-            TasksView(assistant: assistant)
+        default:
+            themedSectionView
+                .deskScreen()
+        }
+    }
+
+    @ViewBuilder
+    private var themedSectionView: some View {
+        switch selectedSection ?? .home {
+        case .home:
+            EmptyView()
 
         case .practiceCases:
             PracticeCasesView(
                 activeProfileID: assistant.activeProfileID,
                 activeProfileName: assistant.selectedUser
             )
+
+        case .tasks:
+            TasksView(assistant: assistant)
 
         case .timers:
             PlaceholderScreen(
@@ -53,11 +71,8 @@ struct AppShellView: View {
             )
 
         case .plants:
-            PlaceholderScreen(
-                title: "Plants",
-                systemImage: "leaf.fill",
-                message: "Plant profiles and watering schedules will go here next."
-            )
+            // Temporary: the Plants slot hosts the Face Lab for testing expressions.
+            ExpressionLabView(savedEyeColorName: assistant.eyeColorName)
 
         case .icd10:
             ICD10ReferenceView()
@@ -87,18 +102,24 @@ struct PlaceholderScreen: View {
         VStack(spacing: 18) {
             Image(systemName: systemImage)
                 .font(.system(size: 52))
-                .foregroundStyle(.cyan)
+                .foregroundStyle(DeskTheme.accent)
+                .shadow(color: DeskTheme.accent.opacity(0.45), radius: 16)
+                .accessibilityHidden(true)
 
             Text(title)
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.largeTitle.weight(.bold))
+                .fontDesign(.rounded)
 
             Text(message)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
         }
+        .padding(32)
+        .deskCard(padding: 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
+        .navigationTitle(title)
     }
 }
 

@@ -22,9 +22,9 @@ struct TasksView: View {
             addTaskBar
             taskSelectionControls
             taskList
-            Spacer(minLength: 0)
         }
-        .padding(32)
+        .deskColumn(maxWidth: 820)
+        .frame(maxHeight: .infinity, alignment: .top)
         .navigationTitle("Tasks")
         .confirmationDialog(
             "Permanently delete \(pendingTaskDeletionIDs.count) task\(pendingTaskDeletionIDs.count == 1 ? "" : "s")?",
@@ -43,18 +43,11 @@ struct TasksView: View {
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Task Workspace")
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                Text("\(incompleteTasks.count) task\(incompleteTasks.count == 1 ? "" : "s") remaining")
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Image(systemName: "checklist")
-                .font(.system(size: 38))
-                .foregroundStyle(.cyan)
-        }
+        DeskScreenHeader(
+            title: "Task Workspace",
+            subtitle: "\(incompleteTasks.count) task\(incompleteTasks.count == 1 ? "" : "s") remaining",
+            systemImage: "checklist"
+        )
     }
 
     private var addTaskBar: some View {
@@ -69,10 +62,9 @@ struct TasksView: View {
                 Label("Add Task", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
-            .tint(.cyan)
             .disabled(newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .frame(maxWidth: 620)
+        .deskCard(padding: 14)
     }
 
     private var taskSelectionControls: some View {
@@ -95,7 +87,6 @@ struct TasksView: View {
 
             Spacer()
         }
-        .frame(maxWidth: 760)
     }
 
     private var taskList: some View {
@@ -123,7 +114,8 @@ struct TasksView: View {
             }
         }
         .listStyle(.inset)
-        .frame(maxWidth: 760)
+        .scrollContentBackground(.hidden)
+        .deskCard(padding: 6)
     }
 
     private func taskRow(_ task: DeskTask) -> some View {
@@ -134,7 +126,7 @@ struct TasksView: View {
                 } label: {
                     Image(systemName: selectedTaskIDs.contains(task.id)
                           ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selectedTaskIDs.contains(task.id) ? .cyan : .secondary)
+                        .foregroundStyle(selectedTaskIDs.contains(task.id) ? DeskTheme.accent : .secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Select \(task.title) for deletion")
@@ -214,4 +206,6 @@ struct TasksView: View {
 
 #Preview {
     TasksView(assistant: AssistantViewModel())
+        .deskScreen()
+        .preferredColorScheme(.dark)
 }

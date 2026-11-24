@@ -42,6 +42,9 @@ final class PracticeCodeReference {
     var descriptionText: String
     var fiscalYear: String
     var addedAt: Date
+    /// Practice plan text for this one code. The default value lets SwiftData
+    /// add the field to existing saved references without losing data.
+    var planNote: String = ""
 
     init(code: String, descriptionText: String, fiscalYear: String = "FY2027") {
         self.code = code
@@ -60,6 +63,9 @@ private struct PracticeCaseDraft: Equatable {
     var pe: String
     var assessment: String
     var plan: String
+    /// Per-code plan text keyed by ICD-10-CM code. Empty plans are left out
+    /// so an untouched code never counts as an unsaved change.
+    var codePlans: [String: String]
 
     init(_ item: PracticeCase) {
         identifier = item.identifier
@@ -70,6 +76,11 @@ private struct PracticeCaseDraft: Equatable {
         pe = item.pe
         assessment = item.assessment
         plan = item.plan
+        var plans: [String: String] = [:]
+        for reference in item.codeReferences where !reference.planNote.isEmpty {
+            plans[reference.code] = reference.planNote
+        }
+        codePlans = plans
     }
 
     func apply(to item: PracticeCase) {
@@ -81,6 +92,9 @@ private struct PracticeCaseDraft: Equatable {
         item.pe = pe
         item.assessment = assessment
         item.plan = plan
+        for reference in item.codeReferences {
+            reference.planNote = codePlans[reference.code] ?? ""
+        }
     }
 }
 
@@ -141,20 +155,24 @@ struct PracticeCasesView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Practice Cases")
-                        .font(.headline)
-                    Text("Profile: \(activeProfileName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Practice Cases")
+                            .font(.title2.weight(.bold))
+                            .fontDesign(.rounded)
+                        Text("Profile: \(activeProfileName)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
                     Spacer()
 
                     Button {
                         addCase()
                     } label: {
-                        Image(systemName: "plus")
+                        Label("New", systemImage: "plus")
                     }
+                    .buttonStyle(.borderedProminent)
                     .help("New fictional case")
                 }
 
@@ -220,7 +238,7 @@ struct PracticeCasesView: View {
                                         selectedForDeletion.contains(
                                             item.persistentModelID
                                         )
-                                        ? .cyan
+                                        ? DeskTheme.accent
                                         : .secondary
                                     )
                                 }
@@ -244,20 +262,22 @@ struct PracticeCasesView: View {
                                         : item.title
                                     )
                                     .font(.headline)
+                                    .lineLimit(2)
 
                                     Text(
                                         item.identifier.isEmpty
                                         ? "No fake ID"
                                         : item.identifier
                                     )
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(DeskTheme.codeText)
 
                                     Text(item.updatedAt, style: .date)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
-                                .padding(.vertical, 3)
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 4)
                                 .frame(
                                     maxWidth: .infinity,
                                     alignment: .leading
@@ -266,6 +286,11 @@ struct PracticeCasesView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        .listRowBackground(
+                            caseRowBackground(
+                                selected: item.persistentModelID == selectedCaseID
+                            )
+                        )
                         .contextMenu {
                             Button(
                                 "Delete Fictional Case",
@@ -284,6 +309,8 @@ struct PracticeCasesView: View {
                         }
                     }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.caption)
@@ -311,10 +338,12 @@ struct PracticeCasesView: View {
                     "Fictional cases only. No real patient identifiers or notes."
                 )
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DeskTheme.warning)
             }
             .padding(16)
             .frame(minWidth: 230, idealWidth: 280, maxWidth: 320)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Color.black.opacity(0.28))
 
             Divider()
 
@@ -375,10 +404,17 @@ struct PracticeCasesView: View {
         }
     }
 
+    private func caseRowBackground(selected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+            .fill(selected ? DeskTheme.selectedFill : Color.clear)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
+    }
+
     private func addCase() {
         let item = PracticeCase(
             identifier: "DEMO-\(UUID().uuidString.prefix(8))",
-            title: "New fictional case",
+            title: "\(PracticeCaseCode.make(age: nil, sex: nil)) — New case",
             ownerProfileID: normalizedProfileID
         )
         modelContext.insert(item)
@@ -515,118 +551,92 @@ private struct PracticeCaseEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Fictional Encounter")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                editorHeader
 
-                Text(
-                    "Do not enter real patient names, MRNs, dates of birth, or clinical notes."
-                )
-                .font(.callout)
-                .foregroundStyle(.orange)
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        labeledField(
+                            "Case title",
+                            text: $draft.title
+                        )
 
-                Text(
-                    hasUnsavedChanges
-                    ? "Unsaved changes"
-                    : "All changes saved"
-                )
-                .font(.caption)
-                .foregroundStyle(
-                    hasUnsavedChanges
-                    ? .orange
-                    : .secondary
-                )
+                        labeledField(
+                            "Fake case identifier",
+                            text: $draft.identifier
+                        )
 
-                labeledField(
-                    "Fake case identifier",
-                    text: $draft.identifier
-                )
+                        labeledField(
+                            "Reason for visit",
+                            text: $draft.reasonForVisit
+                        )
+                    }
+                } label: {
+                    sectionLabel("Case details", systemImage: "person.text.rectangle")
+                }
 
-                labeledField(
-                    "Case title",
-                    text: $draft.title
-                )
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 18) {
+                        editor(
+                            "HPI — History of Present Illness",
+                            text: $draft.hpi
+                        )
 
-                labeledField(
-                    "Reason for visit",
-                    text: $draft.reasonForVisit
-                )
+                        PracticeTemplateEditor(
+                            title: "ROS — Review of Systems",
+                            kind: .ros,
+                            stored: $draft.ros
+                        )
+                    }
+                } label: {
+                    sectionLabel("Subjective", systemImage: "text.bubble")
+                }
 
-                editor(
-                    "HPI — History of Present Illness",
-                    text: $draft.hpi
-                )
+                GroupBox {
+                    PracticeTemplateEditor(
+                        title: "PE — Physical Examination",
+                        kind: .pe,
+                        stored: $draft.pe
+                    )
+                } label: {
+                    sectionLabel("Objective", systemImage: "stethoscope")
+                }
 
-                PracticeTemplateEditor(
-                    title: "ROS — Review of Systems",
-                    kind: .ros,
-                    stored: $draft.ros
-                )
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 18) {
+                        editor(
+                            "Assessment",
+                            text: $draft.assessment
+                        )
 
-                PracticeTemplateEditor(
-                    title: "PE — Physical Examination",
-                    kind: .pe,
-                    stored: $draft.pe
-                )
+                        codeReferencesSection
 
-                editor(
-                    "Assessment",
-                    text: $draft.assessment
-                )
+                        editor(
+                            "Plan",
+                            text: $draft.plan
+                        )
+                    }
+                } label: {
+                    sectionLabel("Assessment & Plan", systemImage: "list.clipboard")
+                }
 
-                editor(
-                    "Plan",
-                    text: $draft.plan
-                )
+                GroupBox {
+                    cptReferencesSection
+                } label: {
+                    sectionLabel("CPT practice codes", systemImage: "list.bullet.rectangle")
+                }
 
                 caseAssistant
 
                 reviewChecklist
 
-                codeReferencesSection
-
-                cptReferencesSection
-
-                HStack {
-                    Button("Save Draft") {
-                        if onSave(draft) {
-                            savedDraft = draft
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!hasUnsavedChanges)
-
-                    Button("Discard Changes") {
-                        showDiscardConfirmation = true
-                    }
-                    .disabled(!hasUnsavedChanges)
-
-                    Button(
-                        showPreview
-                        ? "Hide Preview"
-                        : "Preview Note"
-                    ) {
-                        showPreview.toggle()
-                    }
-
-                    Button("Export PDF") {
-                        if hasUnsavedChanges {
-                            showingUnsavedPDFWarning = true
-                        } else {
-                            preparePDFExport()
-                        }
-                    }
-
-                    Button("Delete This Note", role: .destructive) {
-                        onDelete()
-                    }
-                }
-
                 if showPreview {
                     previewSection
                 }
             }
-            .frame(maxWidth: 850, alignment: .leading)
-            .padding(28)
+            .deskColumn(maxWidth: 900)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            actionBar
         }
         .sheet(isPresented: $showCodePicker) {
             PracticeCodePicker(
@@ -634,6 +644,7 @@ private struct PracticeCaseEditor: View {
             ) { code in
                 attachCode(code)
             }
+            .deskScreen()
             .frame(minWidth: 900, minHeight: 680)
         }
         .sheet(isPresented: $showCPTPicker) {
@@ -642,6 +653,7 @@ private struct PracticeCaseEditor: View {
             ) { code in
                 attachCPT(code)
             }
+            .deskScreen()
             .frame(minWidth: 760, minHeight: 560)
         }
         .alert(
@@ -737,6 +749,99 @@ private struct PracticeCaseEditor: View {
         }
     }
 
+    private var editorHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(draft.title.isEmpty ? "Untitled case" : draft.title)
+                        .font(.largeTitle.weight(.bold))
+                        .fontDesign(.rounded)
+                        .lineLimit(2)
+
+                    Text("Fictional encounter • \(draft.identifier.isEmpty ? "No fake ID" : draft.identifier)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 12)
+
+                saveStatusPill
+            }
+
+            DeskNotice("Do not enter real patient names, MRNs, dates of birth, or clinical notes.")
+        }
+    }
+
+    private var saveStatusPill: some View {
+        Label(
+            hasUnsavedChanges ? "Unsaved changes" : "All changes saved",
+            systemImage: hasUnsavedChanges ? "circle.fill" : "checkmark.circle.fill"
+        )
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(hasUnsavedChanges ? DeskTheme.warning : .green)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(DeskTheme.raisedFill, in: Capsule())
+    }
+
+    private func sectionLabel(_ title: String, systemImage: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(DeskTheme.accent)
+        }
+    }
+
+    /// Pinned to the bottom of the editor so Save is always reachable without scrolling.
+    private var actionBar: some View {
+        HStack(spacing: 10) {
+            Button("Save Draft") {
+                if onSave(draft) {
+                    savedDraft = draft
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!hasUnsavedChanges)
+
+            Button("Discard Changes") {
+                showDiscardConfirmation = true
+            }
+            .disabled(!hasUnsavedChanges)
+
+            Spacer(minLength: 8)
+
+            Button(
+                showPreview
+                ? "Hide Preview"
+                : "Preview Note"
+            ) {
+                showPreview.toggle()
+            }
+
+            Button("Export PDF") {
+                if hasUnsavedChanges {
+                    showingUnsavedPDFWarning = true
+                } else {
+                    preparePDFExport()
+                }
+            }
+
+            Button("Delete Note", role: .destructive) {
+                onDelete()
+            }
+        }
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.opacity(0.6))
+        .overlay(alignment: .top) {
+            Divider()
+        }
+    }
+
     private var caseAssistant: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -764,7 +869,7 @@ private struct PracticeCaseEditor: View {
                     "Save Draft first to ask about the most recent changes. Answers use the last saved note."
                 )
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DeskTheme.warning)
             }
 
             TextField(
@@ -804,24 +909,23 @@ private struct PracticeCaseEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(
-            .quaternary.opacity(0.5),
-            in: RoundedRectangle(cornerRadius: 12)
-        )
+        .deskCard()
     }
 
     private var codeReferencesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("ICD-10-CM references (FY2027)")
                     .font(.headline)
 
                 Spacer()
 
-                Button("Look Up Code") {
+                Button {
                     showCodePicker = true
+                } label: {
+                    Label("Add ICD-10 Code", systemImage: "plus.magnifyingglass")
                 }
+                .buttonStyle(.bordered)
             }
 
             Text(
@@ -833,35 +937,78 @@ private struct PracticeCaseEditor: View {
             if item.codeReferences.isEmpty {
                 Text("No references attached.")
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(
+                        DeskTheme.raisedFill,
+                        in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                    )
             }
 
             ForEach(
                 item.codeReferences.sorted { $0.addedAt < $1.addedAt }
             ) { reference in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(
-                            "\(reference.code) — \(reference.descriptionText)"
-                        )
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(reference.code)
+                                .font(.headline.monospaced())
+                                .foregroundStyle(DeskTheme.codeText)
 
-                        Text(reference.fiscalYear)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            Text(reference.descriptionText)
+
+                            Text(reference.fiscalYear)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button("Remove", role: .destructive) {
+                            pendingRemovalID = reference.persistentModelID
+                            showRemoveConfirmation = true
+                        }
+                        .buttonStyle(.borderless)
                     }
 
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Plan for \(reference.code)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
 
-                    Button("Remove", role: .destructive) {
-                        pendingRemovalID = reference.persistentModelID
-                        showRemoveConfirmation = true
+                        TextField(
+                            "Practice plan for this code, e.g. labs, referral, follow-up",
+                            text: codePlanBinding(for: reference.code),
+                            axis: .vertical
+                        )
+                        .lineLimit(1...5)
+                        .textFieldStyle(.roundedBorder)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(
+                    DeskTheme.raisedFill,
+                    in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                )
             }
+
+            Text("Per-code plans are saved with Save Draft. The overall Plan box below stays for everything else.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .background(
-            .quaternary.opacity(0.5),
-            in: RoundedRectangle(cornerRadius: 10)
+    }
+
+    private func codePlanBinding(for code: String) -> Binding<String> {
+        Binding(
+            get: { draft.codePlans[code] ?? "" },
+            set: { newValue in
+                if newValue.isEmpty {
+                    draft.codePlans[code] = nil
+                } else {
+                    draft.codePlans[code] = newValue
+                }
+            }
         )
     }
 
@@ -869,13 +1016,16 @@ private struct PracticeCaseEditor: View {
         let entries = PracticeCPTStore.load(item.cptDraftData)
         let icdCodes = item.codeReferences.map(\.code)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("CPT practice codes")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Practice subset")
                     .font(.headline)
                 Spacer()
-                Button("Look Up CPT") {
+                Button {
                     showCPTPicker = true
+                } label: {
+                    Label("Add CPT Code", systemImage: "plus.magnifyingglass")
                 }
+                .buttonStyle(.bordered)
             }
 
             Text("Teaching subset only. Link each CPT code to the ICD-10-CM references already on this fictional case. This is not a final code pair.")
@@ -896,6 +1046,7 @@ private struct PracticeCaseEditor: View {
                         Button("Remove", role: .destructive) {
                             removeCPT(entry.id)
                         }
+                        .buttonStyle(.borderless)
                     }
 
                     if icdCodes.isEmpty {
@@ -913,24 +1064,24 @@ private struct PracticeCaseEditor: View {
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(12)
+                .background(
+                    DeskTheme.raisedFill,
+                    in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                )
             }
         }
-        .padding(12)
-        .background(
-            .quaternary.opacity(0.5),
-            in: RoundedRectangle(cornerRadius: 10)
-        )
     }
 
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Fictional Practice SOAP Note")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.title.weight(.bold))
+                .fontDesign(.rounded)
 
             Text("Practice draft only — not a patient record")
                 .font(.callout)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DeskTheme.warning)
 
             Divider()
 
@@ -959,7 +1110,7 @@ private struct PracticeCaseEditor: View {
                     "Unsaved edits are shown in this preview. Save Draft before relying on the saved version."
                 )
                 .font(.callout)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DeskTheme.warning)
             }
 
             Divider()
@@ -986,9 +1137,15 @@ private struct PracticeCaseEditor: View {
                             $0.addedAt < $1.addedAt
                         }
                     ) { reference in
-                        Text(
-                            "\(reference.code) — \(reference.descriptionText) (\(reference.fiscalYear))"
-                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(
+                                "\(reference.code) — \(reference.descriptionText) (\(reference.fiscalYear))"
+                            )
+                            if let codePlan = draft.codePlans[reference.code] {
+                                Text("Plan: \(codePlan)")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         .textSelection(.enabled)
                     }
                 }
@@ -1024,11 +1181,7 @@ private struct PracticeCaseEditor: View {
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
-        .background(
-            .regularMaterial,
-            in: RoundedRectangle(cornerRadius: 12)
-        )
+        .deskCard(padding: 24, fill: DeskTheme.raisedFill)
     }
 
     private func answerCaseQuestion() {
@@ -1074,7 +1227,7 @@ private struct PracticeCaseEditor: View {
             assistantAnswer = """
             Documented plan:
             \(savedValue(item.plan, fallback: "No plan was entered in the saved note."))
-
+            \(savedCodePlansText())
             \(sourceNote)
             """
         } else if containsAny(
@@ -1229,6 +1382,16 @@ private struct PracticeCaseEditor: View {
         words: [String]
     ) -> Bool {
         words.contains { text.contains($0) }
+    }
+
+    /// Saved per-code plans only (not unsaved edits), for the Case Assistant.
+    private func savedCodePlansText() -> String {
+        let lines = item.codeReferences
+            .sorted { $0.addedAt < $1.addedAt }
+            .filter { !$0.planNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { "• \($0.code): \($0.planNote)" }
+        guard !lines.isEmpty else { return "" }
+        return "\nPlan by ICD-10-CM reference:\n" + lines.joined(separator: "\n") + "\n"
     }
 
     private func savedValue(
@@ -1431,6 +1594,8 @@ private struct PracticeCaseEditor: View {
         do {
             try modelContext.save()
             self.pendingRemovalID = nil
+            draft.codePlans[removedCode] = nil
+            savedDraft.codePlans[removedCode] = nil
         } catch {
             modelContext.rollback()
             self.pendingRemovalID = nil
@@ -1451,7 +1616,7 @@ private struct PracticeCaseEditor: View {
             .font(.callout)
             .foregroundStyle(
                 hasUnsavedChanges
-                ? .orange
+                ? DeskTheme.warning
                 : .secondary
             )
 
@@ -1469,11 +1634,7 @@ private struct PracticeCaseEditor: View {
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(
-            .quaternary.opacity(0.5),
-            in: RoundedRectangle(cornerRadius: 12)
-        )
+        .deskCard()
     }
 
     private func reviewRow(
@@ -1490,14 +1651,14 @@ private struct PracticeCaseEditor: View {
                 ? "circle.dashed"
                 : "checkmark.circle.fill"
             )
-            .foregroundStyle(isEmpty ? .orange : .green)
+            .foregroundStyle(isEmpty ? DeskTheme.warning : .green)
 
             Text(label)
 
             Spacer()
 
             Text(isEmpty ? "Not entered" : "Entered")
-                .foregroundStyle(isEmpty ? .orange : .secondary)
+                .foregroundStyle(isEmpty ? DeskTheme.warning : .secondary)
         }
     }
 
@@ -1507,7 +1668,8 @@ private struct PracticeCaseEditor: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
 
             TextField(title, text: text)
                 .textFieldStyle(.roundedBorder)
@@ -1523,11 +1685,16 @@ private struct PracticeCaseEditor: View {
                 .font(.headline)
 
             TextEditor(text: text)
+                .scrollContentBackground(.hidden)
                 .frame(minHeight: 105)
-                .padding(6)
+                .padding(8)
+                .background(
+                    DeskTheme.raisedFill,
+                    in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(.gray.opacity(0.35))
+                    RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                        .strokeBorder(DeskTheme.cardStroke)
                 )
         }
     }
@@ -1570,27 +1737,28 @@ private struct PracticeCodePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Add a code reference")
+                Text("Add an ICD-10-CM reference")
                     .font(.title2.bold())
+                    .fontDesign(.rounded)
 
                 Spacer()
 
                 Button("Close") {
                     dismiss()
                 }
+                .keyboardShortcut(.cancelAction)
             }
 
-            Text(
+            DeskNotice(
                 "FY2027. Fictional cases only. Select a billable result after reviewing its notes. This does not assign a diagnosis."
             )
-            .foregroundStyle(.orange)
 
             TextField("Search code or term", text: $query)
                 .textFieldStyle(.roundedBorder)
 
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DeskTheme.warning)
             }
 
             HStack(alignment: .top, spacing: 16) {
@@ -1600,8 +1768,17 @@ private struct PracticeCodePicker: View {
                             selectedCode = hit.code.code
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(hit.code.code)
-                                    .font(.headline)
+                                HStack {
+                                    Text(hit.code.code)
+                                        .font(.headline)
+                                        .foregroundStyle(DeskTheme.codeText)
+                                    Spacer()
+                                    if existingCodes.contains(hit.code.code) {
+                                        Label("On case", systemImage: "checkmark")
+                                            .font(.caption)
+                                            .foregroundStyle(.green)
+                                    }
+                                }
 
                                 Text(hit.code.longDescription)
                                     .fixedSize(
@@ -1613,7 +1790,106 @@ private struct PracticeCodePicker: View {
                                     || hit.isIncomplete {
                                     Text("More specificity required")
                                         .font(.caption)
-                                        .foregroundStyle(.orange)
+                                        .foregroundStyle(DeskTheme.warning)
+                                }
+                            }
+                            .frame(
+                                maxWidth: .infinity,
+                                alignment: .leading
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(
+                            selectedCode == hit.code.code
+                            ? DeskTheme.selectedFill
+                            : Color.clear
+                        )
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .frame(minWidth: 300, idealWidth: 360)
+                .frame(maxHeight: .infinity)
+                .deskCard(padding: 8)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    if let detail {
+                        addBar(for: detail)
+
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if !detail.children.isEmpty {
+                                    Text("More specific children")
+                                        .font(.headline)
+
+                                    ForEach(
+                                        detail.children,
+                                        id: \.code
+                                    ) { child in
+                                        Button {
+                                            selectedCode = child.code
+                                        } label: {
+                                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                                Text(child.code)
+                                                    .font(.callout.weight(.semibold).monospaced())
+                                                    .foregroundStyle(DeskTheme.codeText)
+                                                Text(child.longDescription)
+                                                    .foregroundStyle(.primary)
+                                                Spacer(minLength: 0)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    Divider()
+                                }
+
+                                Text("Instructional notes")
+                                    .font(.headline)
+
+                                if detail.notes.isEmpty {
+                                    Text("No notes returned.")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(
+                                        Array(detail.notes.enumerated()),
+                                        id: \.offset
+                                    ) { _, note in
+                                        VStack(
+                                            alignment: .leading,
+                                            spacing: 3
+                                        ) {
+                                            Text(note.kind.rawValue)
+                                                .font(.headline)
+                                                .foregroundStyle(
+                                                    note.kind == .excludes1
+                                                    ? DeskTheme.warning
+                                                    : .primary
+                                                )
+
+                                            Text(note.text)
+
+                                            Text(
+                                                "Source: \(noteSource(note.source))\(note.isInherited ? " (inherited)" : "")"
+                                            )
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        }
+                                        .frame(
+                                            maxWidth: .infinity,
+                                            alignment: .leading
+                                        )
+                                        .padding(10)
+                                        .background(
+                                            DeskTheme.raisedFill,
+                                            in: RoundedRectangle(
+                                                cornerRadius: DeskTheme.innerRadius,
+                                                style: .continuous
+                                            )
+                                        )
+                                    }
                                 }
                             }
                             .frame(
@@ -1621,129 +1897,15 @@ private struct PracticeCodePicker: View {
                                 alignment: .leading
                             )
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(
-                            selectedCode == hit.code.code
-                            ? Color.accentColor.opacity(0.15)
-                            : Color.clear
-                        )
-                    }
-                }
-                .frame(minWidth: 300, idealWidth: 360)
-
-                Divider()
-
-                ScrollView {
-                    if let detail {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(
-                                "\(detail.code.code) — \(detail.code.longDescription)"
-                            )
-                            .font(.title3.bold())
-
-                            if detail.requiresMoreCharacters {
-                                Text(
-                                    "Header: more characters required. Choose a more specific code."
-                                )
-                                .foregroundStyle(.orange)
-                            } else {
-                                Text("Billable; still requires coding review.")
-                            }
-
-                            if !detail.children.isEmpty {
-                                Text("More specific children")
-                                    .font(.headline)
-
-                                ForEach(
-                                    detail.children,
-                                    id: \.code
-                                ) { child in
-                                    Button(
-                                        "\(child.code) — \(child.longDescription)"
-                                    ) {
-                                        selectedCode = child.code
-                                    }
-                                    .frame(
-                                        maxWidth: .infinity,
-                                        alignment: .leading
-                                    )
-                                }
-                            }
-
-                            Divider()
-
-                            Text("Instructional notes")
-                                .font(.headline)
-
-                            if detail.notes.isEmpty {
-                                Text("No notes returned.")
-                            } else {
-                                ForEach(
-                                    Array(detail.notes.enumerated()),
-                                    id: \.offset
-                                ) { _, note in
-                                    VStack(
-                                        alignment: .leading,
-                                        spacing: 3
-                                    ) {
-                                        Text(note.kind.rawValue)
-                                            .font(.headline)
-                                            .foregroundStyle(
-                                                note.kind == .excludes1
-                                                ? .orange
-                                                : .primary
-                                            )
-
-                                        Text(note.text)
-
-                                        Text(
-                                            "Source: \(noteSource(note.source))\(note.isInherited ? " (inherited)" : "")"
-                                        )
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    }
-                                    .frame(
-                                        maxWidth: .infinity,
-                                        alignment: .leading
-                                    )
-                                    .padding(8)
-                                    .background(
-                                        .quaternary.opacity(0.5),
-                                        in: RoundedRectangle(
-                                            cornerRadius: 8
-                                        )
-                                    )
-                                }
-                            }
-
-                            Button("Add Reference to This Case") {
-                                onAttach(detail.code)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(
-                                detail.requiresMoreCharacters
-                                || existingCodes.contains(detail.code.code)
-                            )
-
-                            if existingCodes.contains(detail.code.code) {
-                                Text(
-                                    "This case already has this reference."
-                                )
-                                .font(.caption)
-                            }
-                        }
-                        .frame(
-                            maxWidth: .infinity,
-                            alignment: .leading
-                        )
                     } else {
                         Text(
                             "Select a result to inspect its notes before adding."
                         )
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .padding(24)
@@ -1817,6 +1979,49 @@ private struct PracticeCodePicker: View {
                 }
             }
         }
+    }
+
+    /// Pinned above the notes so adding a code never requires scrolling.
+    private func addBar(for detail: CodeDetail) -> some View {
+        let alreadyAdded = existingCodes.contains(detail.code.code)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(detail.code.code)
+                    .font(.title3.bold().monospaced())
+                    .foregroundStyle(DeskTheme.codeText)
+                Text(detail.code.longDescription)
+                    .font(.title3.bold())
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    onAttach(detail.code)
+                } label: {
+                    Label(
+                        alreadyAdded ? "Already on This Case" : "Add to This Case",
+                        systemImage: alreadyAdded ? "checkmark.circle.fill" : "plus.circle.fill"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(detail.requiresMoreCharacters || alreadyAdded)
+
+                if detail.requiresMoreCharacters {
+                    Label(
+                        "Header code: choose a more specific code below.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(DeskTheme.warning)
+                } else {
+                    Text("Billable; still requires coding review.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .deskCard(padding: 14, fill: DeskTheme.raisedFill)
     }
 
     private func noteSource(_ source: NoteSource) -> String {

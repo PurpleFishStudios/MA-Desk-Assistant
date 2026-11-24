@@ -14,16 +14,13 @@ struct ICD10ReferenceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("ICD-10-CM Reference")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+            DeskScreenHeader(
+                title: "ICD-10-CM Reference",
+                subtitle: "FY2027 • Effective October 1, 2026 – September 30, 2027",
+                systemImage: "cross.case.fill"
+            )
 
-            Text("FY2027 • Effective October 1, 2026 – September 30, 2027")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text("For fictional practice cases only. Search results are reference candidates, not diagnoses or final billing codes. Verify the Index, Tabular List, documentation, and applicable guidelines.")
-                .font(.callout)
-                .foregroundStyle(.orange)
+            DeskNotice("For fictional practice cases only. Search results are reference candidates, not diagnoses or final billing codes. Verify the Index, Tabular List, documentation, and applicable guidelines.")
 
             TextField("Search a code or term, e.g. E11.9 or hypertension", text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -38,12 +35,15 @@ struct ICD10ReferenceView: View {
             HStack(alignment: .top, spacing: 16) {
                 resultsPanel
                     .frame(minWidth: 290, idealWidth: 370, maxWidth: 440)
-                Divider()
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .deskCard(padding: 12)
                 detailPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .deskCard()
             }
         }
-        .padding(24)
+        .deskColumn()
+        .frame(maxHeight: .infinity, alignment: .top)
         .navigationTitle("ICD-10-CM Reference")
         .task {
             guard store == nil else { return }
@@ -122,14 +122,16 @@ struct ICD10ReferenceView: View {
                         selectedCode = hit.code.code
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(hit.code.code).font(.headline)
+                            Text(hit.code.code)
+                                .font(.headline)
+                                .foregroundStyle(DeskTheme.codeText)
                             Text(hit.code.longDescription)
                                 .font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                             if hit.code.requiresMoreCharacters || hit.isIncomplete {
                                 Label("More specificity required", systemImage: "exclamationmark.triangle")
                                     .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(DeskTheme.warning)
                             } else {
                                 Text("Billable code • verify before use")
                                     .font(.caption)
@@ -140,10 +142,11 @@ struct ICD10ReferenceView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(selectedCode == hit.code.code ? Color.accentColor.opacity(0.15) : Color.clear)
+                    .listRowBackground(selectedCode == hit.code.code ? DeskTheme.selectedFill : Color.clear)
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -152,7 +155,9 @@ struct ICD10ReferenceView: View {
             if let detail {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(detail.code.code)
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.largeTitle.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(DeskTheme.codeText)
                     Text(detail.code.longDescription)
                         .font(.title3)
                         .textSelection(.enabled)
@@ -160,7 +165,7 @@ struct ICD10ReferenceView: View {
                     if detail.requiresMoreCharacters {
                         Label("Header code: more characters required; do not treat as a final code.",
                               systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DeskTheme.warning)
                     } else {
                         Text("Billable code; still requires documentation and coding review.")
                             .foregroundStyle(.secondary)
@@ -185,7 +190,7 @@ struct ICD10ReferenceView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(noteLabel(note.kind))
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(note.kind == .excludes1 ? .orange : .primary)
+                                    .foregroundStyle(note.kind == .excludes1 ? DeskTheme.warning : .primary)
                                 Text(note.text)
                                     .textSelection(.enabled)
                                 Text("Source: \(sourceLabel(note.source))\(note.isInherited ? " (inherited)" : "")")
@@ -194,7 +199,7 @@ struct ICD10ReferenceView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
-                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                            .background(DeskTheme.raisedFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
                         }
                     }
 

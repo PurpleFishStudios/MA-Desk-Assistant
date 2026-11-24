@@ -19,7 +19,7 @@ struct PracticeNotePDFSnapshot {
     let pe: String
     let assessment: String
     let plan: String
-    let references: [(code: String, description: String, year: String)]
+    let references: [(code: String, description: String, year: String, plan: String)]
     let cptLines: [String]
 
     init(case item: PracticeCase) {
@@ -34,7 +34,7 @@ struct PracticeNotePDFSnapshot {
         plan = item.plan
         references = item.codeReferences
             .sorted { $0.addedAt < $1.addedAt }
-            .map { ($0.code, $0.descriptionText, $0.fiscalYear) }
+            .map { ($0.code, $0.descriptionText, $0.fiscalYear, $0.planNote) }
         cptLines = PracticeCPTStore.load(item.cptDraftData).map(PracticeCPTStore.displayLine)
     }
 }
@@ -252,10 +252,19 @@ enum PracticeNotePDFExporter {
             addLine("None selected")
         } else {
             for reference in note.references {
+                let codePlan = reference.plan.trimmingCharacters(in: .whitespacesAndNewlines)
                 addLine(
                     "\(reference.code) — \(reference.description) (\(reference.year))",
-                    spacingAfter: 8
+                    spacingAfter: codePlan.isEmpty ? 8 : 3
                 )
+                if !codePlan.isEmpty {
+                    addLine(
+                        "Plan: \(codePlan)",
+                        size: 10,
+                        color: .darkGray,
+                        spacingAfter: 8
+                    )
+                }
             }
         }
 

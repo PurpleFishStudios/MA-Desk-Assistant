@@ -32,11 +32,11 @@ struct SettingsClinicView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Settings")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-
-                Text("Clinic profiles keep fictional practice notes separate. Eye color is only for the Home assistant.")
-                    .foregroundStyle(.secondary)
+                DeskScreenHeader(
+                    title: "Settings",
+                    subtitle: "Clinic profiles keep fictional practice notes separate. Eye color is only for the Home assistant.",
+                    systemImage: "gearshape.fill"
+                )
 
                 GroupBox("Eye color") {
                     Picker("Eye color", selection: $assistant.eyeColorName) {
@@ -57,8 +57,11 @@ struct SettingsClinicView: View {
                                 Text(profile.displayName)
                                 if profile.displayName == assistant.selectedUser {
                                     Text("Active")
-                                        .font(.caption)
-                                        .foregroundStyle(.cyan)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(DeskTheme.accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(DeskTheme.selectedFill, in: Capsule())
                                 }
                                 Spacer()
                                 Button("Use") { assistant.selectedUser = profile.displayName }
@@ -67,7 +70,11 @@ struct SettingsClinicView: View {
                                 }
                                 .disabled(assistant.profiles.count < 2)
                             }
+                            .padding(.vertical, 4)
                         }
+
+                        Divider()
+                            .padding(.vertical, 4)
 
                         TextField("New profile name", text: $newName)
                             .textFieldStyle(.roundedBorder)
@@ -88,8 +95,7 @@ struct SettingsClinicView: View {
                     .padding(.vertical, 6)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 720, alignment: .leading)
+            .deskColumn(maxWidth: 760)
         }
         .navigationTitle("Settings")
     }

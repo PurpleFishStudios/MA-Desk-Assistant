@@ -39,24 +39,31 @@ struct PracticeTemplateEditor: View {
                     .buttonStyle(.borderless)
             }
 
-            Text("Sections start closed so the note is shorter. Open one to click buttons. Double-click a button to type a note.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack {
-                Button("Expand sections") {
-                    openSystems = Set(PracticeTemplateLibrary.systems(kind))
+            HStack(alignment: .firstTextBaseline) {
+                Text("Click a section row to open it. Click a button to select it; double-click to type a note.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("Expand all") {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        openSystems = Set(PracticeTemplateLibrary.systems(kind))
+                    }
                 }
-                Button("Collapse sections") { openSystems.removeAll() }
+                Button("Collapse all") {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        openSystems.removeAll()
+                    }
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.borderless)
+            .font(.caption)
 
             Text(previewLine)
                 .font(.callout)
                 .textSelection(.enabled)
-                .padding(8)
+                .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .background(DeskTheme.raisedFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
 
             if !legacyText.isEmpty {
                 Text("Earlier typed note")
@@ -72,14 +79,20 @@ struct PracticeTemplateEditor: View {
                 .buttonStyle(.bordered)
             }
 
-            ForEach(PracticeTemplateLibrary.systems(kind), id: \.self) { system in
-                DisclosureGroup(isExpanded: expanded(system)) {
-                    systemBlock(system)
-                } label: {
-                    Text(systemTitle(system))
-                        .font(.subheadline.weight(.semibold))
+            VStack(spacing: 0) {
+                let systems = PracticeTemplateLibrary.systems(kind)
+                ForEach(Array(systems.enumerated()), id: \.element) { index, system in
+                    if index > 0 {
+                        Divider()
+                    }
+                    systemRow(system)
                 }
             }
+            .background(DeskTheme.cardFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                    .strokeBorder(DeskTheme.cardStroke)
+            )
 
             if legacyText.isEmpty {
                 Text("Other findings")
@@ -90,20 +103,64 @@ struct PracticeTemplateEditor: View {
         }
     }
 
-    private func expanded(_ system: String) -> Binding<Bool> {
-        Binding(
-            get: { openSystems.contains(system) },
-            set: { isOpen in
-                if isOpen { openSystems.insert(system) } else { openSystems.remove(system) }
+    /// Whole-row button, so the section opens wherever you click on the row,
+    /// not only on the small disclosure arrow.
+    private func systemRow(_ system: String) -> some View {
+        let isOpen = openSystems.contains(system)
+        let count = selectionCount(system)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    toggleSystem(system)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Text(system)
+                        .font(.subheadline.weight(.semibold))
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Self.accent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Self.accent.opacity(0.16), in: Capsule())
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        )
+            .buttonStyle(.plain)
+            .accessibilityLabel(count == 0 ? system : "\(system), \(count) selected")
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityHint("Opens or closes this section")
+
+            if isOpen {
+                systemBlock(system)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+            }
+        }
     }
 
-    private func systemTitle(_ system: String) -> String {
-        let count = document.selections.filter {
+    private func toggleSystem(_ system: String) {
+        if openSystems.contains(system) {
+            openSystems.remove(system)
+        } else {
+            openSystems.insert(system)
+        }
+    }
+
+    private func selectionCount(_ system: String) -> Int {
+        document.selections.filter {
             PracticeTemplateLibrary.finding(id: $0.id)?.system == system
         }.count
-        return count == 0 ? system : "\(system) (\(count))"
     }
 
     private func systemBlock(_ system: String) -> some View {
@@ -112,8 +169,6 @@ struct PracticeTemplateEditor: View {
         let others = rows.filter { !$0.isNormal }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(system)
-                    .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button("All Normal") { selectNormals(in: system) }
                     .buttonStyle(.borderless)

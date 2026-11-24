@@ -23,16 +23,13 @@ struct CPTReferenceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("CPT Reference")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+            DeskScreenHeader(
+                title: "CPT Reference",
+                subtitle: "Practice subset for fictional cases",
+                systemImage: "list.bullet.rectangle"
+            )
 
-            Text("Practice subset for fictional cases")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text("These short labels are for practice only. They are not the official CPT code set, and choosing one does not mean it is the correct billing code. Confirm the code, the linked ICD-10-CM reference, and the assignment before you submit.")
-                .font(.callout)
-                .foregroundStyle(.orange)
+            DeskNotice("These short labels are for practice only. They are not the official CPT code set, and choosing one does not mean it is the correct billing code. Confirm the code, the linked ICD-10-CM reference, and the assignment before you submit.")
 
             TextField("Search a code or term, such as 99213 or strep", text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -44,12 +41,15 @@ struct CPTReferenceView: View {
             HStack(alignment: .top, spacing: 16) {
                 resultsPanel
                     .frame(minWidth: 290, idealWidth: 370, maxWidth: 440)
-                Divider()
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .deskCard(padding: 12)
                 detailPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .deskCard()
             }
         }
-        .padding(24)
+        .deskColumn()
+        .frame(maxHeight: .infinity, alignment: .top)
         .navigationTitle("CPT Reference")
     }
 
@@ -79,17 +79,19 @@ struct CPTReferenceView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.code)
                             .font(.headline)
+                            .foregroundStyle(DeskTheme.codeText)
                         Text(item.label)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                         Text(item.group)
                             .font(.caption)
-                            .foregroundStyle(Color(red: 0.45, green: 0.78, blue: 1.0))
+                            .foregroundStyle(.secondary)
                     }
                     .tag(item.code)
                     .padding(.vertical, 4)
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
     }
@@ -99,8 +101,9 @@ struct CPTReferenceView: View {
             if let selected {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(selected.code)
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.45, green: 0.82, blue: 1.0))
+                        .font(.largeTitle.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(DeskTheme.codeText)
                     Text(selected.label)
                         .font(.title3)
                     Text(selected.group)
@@ -110,7 +113,7 @@ struct CPTReferenceView: View {
                         .font(.callout)
                     Text("This screen does not check payer rules, age, time, or whether the code is appropriate to bill.")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DeskTheme.warning)
                 }
             } else {
                 ContentUnavailableView(

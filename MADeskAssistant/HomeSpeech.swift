@@ -1,76 +1,172 @@
-//
-//  HomeSpeech.swift
-//  MADeskAssistant
-//
-
 import AVFoundation
 import Foundation
+import Observation
 import Speech
 
 @MainActor
 @Observable
 final class HomeSpeech {
-    var isListening = false
-    var status = "Voice is off."
-    var liveText = ""
-    var inputLevel = 0.0
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private let engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    private var tapInstalled = false
-    private var userStopped = false
+    private(set) var isListening = false
+    private(set) var isStarting = false
+    private(set) var isFinalizing = false
+    private(set) var status = "Voice is off."
+    private(set) var liveText = ""
+    private(set) var inputLevel = 0.0
+    var pauseSeconds = 1.5
+    var soundThresholdDB = -42.0
 
-    func toggle(onText: @escaping (String) -> Void) {
-        if isListening {
-            stop()
-            return
-        }
-        userStopped = false
+    @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
+    @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
+    @ObservationIgnored private var preparation: Task<Void, Never>?
+    @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private var deadline: Task<Void, Never>?
+    @ObservationIgnored private var sessionID = UUID()
+    @ObservationIgnored private var startID = UUID()
+    @ObservationIgnored private var tapInstalled = false
+    @ObservationIgnored private var textHandler: ((String) -> Void)?
+    @ObservationIgnored private var turnHandler: ((String) -> Bool)?
+    @ObservationIgnored private var stoppedHandler: (() -> Void)?
+    @ObservationIgnored private var latest = ""
+    @ObservationIgnored private var startedAt = 0.0
+    @ObservationIgnored private var lastSoundAt = 0.0
+    @ObservationIgnored private var lastTextAt = 0.0
+    @ObservationIgnored private var controlsOnly = false
+    @ObservationIgnored private var turnOverlappedProcessing = false
+
+    // Match a whole utterance, not a substring inside dictated content.
+    static func isStopCommand(_ input: String) -> Bool {
+        var words = input.lowercased()
+            .replacingOccurrences(of: #"[^\p{L}\p{N}\s]"#, with: " ", options: .regularExpression)
+            .split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if words.starts(with: ["hey", "computer"]) { words.removeFirst(2) }
+        if words.first == "please" { words.removeFirst() }
+        if words.last == "please" { words.removeLast() }
+        let phrase = words.joined(separator: " ")
+        return [
+            "stop listening", "stop listening now", "you can stop now",
+            "you can stop listening", "you can stop listening now",
+            "stop the microphone", "turn off the microphone", "turn off microphone",
+            "microphone off", "stop recording"
+        ].contains(phrase)
+    }
+
+    static func removingWakePrefix(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)^\s*hey\s+computer\b[\s,.:;!?]*"#,
+                                  with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func toggle(onText: @escaping (String) -> Void,
+                onUtterance: ((String) -> Bool)? = nil,
+                onStoppedByVoice: (() -> Void)? = nil) {
+        if isListening || isStarting { stop(); return }
+        stop()
+        let id = UUID()
+        startID = id
+        textHandler = onText
+        turnHandler = onUtterance
+        stoppedHandler = onStoppedByVoice
         liveText = ""
-        inputLevel = 0
-        isListening = true
-        status = "Microphone is starting."
-        SFSpeechRecognizer.requestAuthorization { [weak self] auth in
-            Task { @MainActor in
-                guard let self else { return }
-                guard !self.userStopped else { return }
-                guard auth == .authorized else {
-                    self.isListening = false
-                    self.status = "Speech recognition is not allowed. You can still type."
-                    return
-                }
-                self.start(onText: onText)
+        isStarting = true
+        status = "Checking microphone and speech access…"
+        preparation = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if self.startID == id { self.isStarting = false; self.preparation = nil } }
+            guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil,
+                  Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+                self.status = "Missing microphone or speech privacy description."
+                return
             }
+            var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+            if microphone == .notDetermined {
+                let granted = await AVCaptureDevice.requestAccess(for: .audio)
+                guard self.startID == id, !Task.isCancelled else { return }
+                microphone = granted ? .authorized : .denied
+            }
+            guard microphone == .authorized else {
+                self.status = "Allow MADeskAssistant in System Settings > Privacy & Security > Microphone."
+                return
+            }
+            var authorization = SFSpeechRecognizer.authorizationStatus()
+            if authorization == .notDetermined {
+                authorization = await withCheckedContinuation { continuation in
+                    SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+                }
+            }
+            guard self.startID == id, !Task.isCancelled else { return }
+            guard authorization == .authorized else {
+                self.status = "Speech recognition is denied or restricted. Check Privacy & Security > Speech Recognition."
+                return
+            }
+            self.isStarting = false
+            self.isListening = true
+            self.beginSession()
         }
     }
 
-    private func start(onText: @escaping (String) -> Void) {
-        stopEngine()
-        guard let recognizer, recognizer.isAvailable else {
-            isListening = false
-            status = "Speech recognition is not available on this Mac right now."
+    func setControlsOnly(_ value: Bool) {
+        controlsOnly = value
+        if value && !latest.isEmpty { turnOverlappedProcessing = true }
+        if isListening && !isFinalizing {
+            status = value
+                ? "MIC ON — processing a reply; listening only for a stop-listening command."
+                : "MIC ON — speak, then pause. Say ‘stop listening’ to turn the microphone off."
+        }
+    }
+
+    func stop(reason: String = "Microphone off. Unsent text remains for review.") {
+        startID = UUID()
+        sessionID = UUID()
+        preparation?.cancel(); preparation = nil
+        closeSession()
+        isStarting = false
+        isListening = false
+        isFinalizing = false
+        inputLevel = 0
+        controlsOnly = false
+        textHandler = nil
+        turnHandler = nil
+        stoppedHandler = nil
+        status = reason
+    }
+
+    private func beginSession() {
+        let id = UUID()
+        sessionID = id
+        closeSession()
+        guard isListening, let recognizer, recognizer.isAvailable,
+              recognizer.supportsOnDeviceRecognition else {
+            stop(reason: "Local English speech recognition is unavailable. No network fallback started. You can still type.")
             return
         }
+        latest = ""
+        liveText = ""
+        turnOverlappedProcessing = false
+        isFinalizing = false
+        inputLevel = 0
+        startedAt = ProcessInfo.processInfo.systemUptime
+        lastSoundAt = startedAt
+        lastTextAt = startedAt
         let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
+        request.contextualStrings = ["hey computer", "stop listening", "you can stop now", "turn off the microphone"]
         self.request = request
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        if tapInstalled {
-            input.removeTap(onBus: 0)
-            tapInstalled = false
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            stop(reason: "No usable microphone input."); return
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             request.append(buffer)
-            let level = Self.level(of: buffer)
-            Task { @MainActor in
-                self?.inputLevel = level
-                if level > 0.08, self?.liveText.isEmpty == true {
-                    self?.status = "I hear sound. Keep speaking."
+            let db = Self.decibels(buffer)
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == id, !self.isFinalizing else { return }
+                self.inputLevel = min(1, max(0, pow(10, db / 20) * 14))
+                if db > self.soundThresholdDB {
+                    self.lastSoundAt = ProcessInfo.processInfo.systemUptime
                 }
             }
         }
@@ -79,63 +175,109 @@ final class HomeSpeech {
             engine.prepare()
             try engine.start()
         } catch {
-            isListening = false
-            status = "The microphone did not start: \(error.localizedDescription)"
-            stopEngine()
-            return
+            stop(reason: "Microphone failed to start: \(error.localizedDescription)"); return
         }
-        isListening = true
-        status = "Listening. Your words will appear here. Click the microphone again when you are done."
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            Task { @MainActor in
-                guard let self, !self.userStopped else { return }
-                if let result {
-                    let spoken = result.bestTranscription.formattedString
-                    if !spoken.isEmpty {
-                        self.liveText = spoken
-                        self.status = "Heard: \(spoken)"
-                        onText(spoken)
+        setControlsOnly(controlsOnly)
+        recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let final = result?.isFinal ?? false
+            let failure = error?.localizedDescription
+            Task { @MainActor [weak self] in
+                guard let self, self.isListening, self.sessionID == id else { return }
+                if let text, !text.isEmpty {
+                    if text != self.latest { self.lastTextAt = ProcessInfo.processInfo.systemUptime }
+                    self.latest = text
+                    self.liveText = text
+                    if self.controlsOnly { self.turnOverlappedProcessing = true }
+                    if !self.controlsOnly && !self.turnOverlappedProcessing && !Self.isStopCommand(text) {
+                        self.textHandler?(text)
                     }
                 }
-                if error != nil, self.liveText.isEmpty {
-                    self.status = "Microphone is on. I have not heard words yet."
+                if final {
+                    self.finishTurn(id: id)
+                } else if let failure {
+                    self.stop(reason: "Recognition stopped: \(failure). Unsent text retained; press Ask after reviewing it.")
+                }
+            }
+        }
+        monitor = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                guard let self, self.sessionID == id, self.isListening else { return }
+                guard !self.isFinalizing else { continue }
+                let now = ProcessInfo.processInfo.systemUptime
+                let hasText = !self.latest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if (hasText && now - max(self.lastSoundAt, self.lastTextAt) >= self.pauseSeconds)
+                    || now - self.startedAt >= 45 {
+                    self.finalizeAudio()
                 }
             }
         }
     }
 
-    func stop() {
-        userStopped = true
-        request?.endAudio()
-        stopEngine()
-        isListening = false
+    private func finalizeAudio() {
+        guard isListening, !isFinalizing else { return }
+        isFinalizing = true
         inputLevel = 0
-        status = liveText.isEmpty
-            ? "Voice stopped. I did not catch any words."
-            : "Voice stopped. Review the text, then press Ask."
-    }
-
-    private func stopEngine() {
-        task?.cancel()
-        task = nil
-        request = nil
+        status = "Finishing your spoken turn…"
+        let id = sessionID
         if engine.isRunning { engine.stop() }
-        if tapInstalled {
-            engine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
+        request?.endAudio()
+        deadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard let self, self.isListening, self.sessionID == id else { return }
+            // A stop request is allowed to fail safe; unfinalized questions are never auto-sent.
+            if Self.isStopCommand(self.latest) {
+                self.stopByVoice()
+            } else {
+                self.stop(reason: "Recognition did not finalize. Microphone off; review the text and press Ask. Nothing was auto-sent.")
+            }
         }
     }
 
-    private static func level(of buffer: AVAudioPCMBuffer) -> Double {
-        guard let channel = buffer.floatChannelData?[0] else { return 0 }
-        let count = Int(buffer.frameLength)
-        guard count > 0 else { return 0 }
-        var sum: Float = 0
-        for index in 0..<count {
-            let sample = channel[index]
+    private func finishTurn(id: UUID) {
+        guard isListening, sessionID == id else { return }
+        let text = latest.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skipQuestion = controlsOnly || turnOverlappedProcessing
+        sessionID = UUID()
+        closeSession()
+        isFinalizing = false
+        if Self.isStopCommand(text) { stopByVoice(); return }
+        if text.isEmpty || skipQuestion {
+            beginSession()
+            return
+        }
+        textHandler?(text)
+        let keepListening = turnHandler?(text) ?? false
+        if keepListening && isListening {
+            beginSession()
+        } else if isListening {
+            stop(reason: "Microphone off. Review the recognized text, then press Ask.")
+        }
+    }
+
+    private func stopByVoice() {
+        let callback = stoppedHandler
+        stop(reason: "Microphone off by voice command. Click the microphone to listen again.")
+        callback?()
+    }
+
+    private func closeSession() {
+        monitor?.cancel(); monitor = nil
+        deadline?.cancel(); deadline = nil
+        recognition?.cancel(); recognition = nil
+        if engine.isRunning { engine.stop() }
+        if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        request = nil
+    }
+
+    nonisolated private static func decibels(_ buffer: AVAudioPCMBuffer) -> Double {
+        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return -100 }
+        var sum = 0.0
+        for index in 0..<Int(buffer.frameLength) {
+            let sample = Double(channel[index])
             sum += sample * sample
         }
-        let rms = sqrt(sum / Float(count))
-        return min(1, Double(rms) * 14)
+        return 20 * log10(max(sqrt(sum / Double(buffer.frameLength)), 0.00001))
     }
 }

@@ -13,6 +13,45 @@ enum CharacterState: String {
     case quiet
     case sleeping
     case error
+    case angry
+    case confused
+    case shocked
+    case cute
+
+    /// Lets you ask for a face in chat, e.g. "show me your angry face",
+    /// "make a confused face", or just "look shocked". Deliberately strict:
+    /// short messages only, and the emotion word must sit right before
+    /// "face"/"expression" or follow look/act/be. A visit description such as
+    /// "angry rash on the face" does not match.
+    static func requestedExpression(in input: String) -> CharacterState? {
+        let raw = input.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        // Typing a kaomoji on its own gets the matching face back.
+        let kaomoji: [String: CharacterState] = [
+            "uwu": .cute, "owo": .cute, "^^": .happy, "^_^": .happy, "(^^)": .happy,
+            "^o^": .happy, ">_<": .angry, "> <": .angry, "o_o": .shocked, "o_0": .confused, "-_-": .sleeping
+        ]
+        if let match = kaomoji[raw] { return match }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard text.split(separator: " ").count <= 7 else { return nil }
+        let words: [(String, CharacterState)] = [
+            ("angry", .angry), ("mad", .angry),
+            ("confused", .confused), ("puzzled", .confused),
+            ("shocked", .shocked), ("surprised", .shocked),
+            ("thinking", .thinking),
+            ("happy", .happy), ("joyful", .happy), ("excited", .happy),
+            ("sleepy", .sleeping),
+            ("cute", .cute), ("uwu", .cute)
+        ]
+        for (word, state) in words {
+            let facePattern = "\\b\(word) (face|expression)\\b"
+            let commandPattern = "^(look|act|be|get) (so |really |very )?\(word)$"
+            if text.range(of: facePattern, options: .regularExpression) != nil
+                || text.range(of: commandPattern, options: .regularExpression) != nil {
+                return state
+            }
+        }
+        return nil
+    }
 }
 
 struct DeskTask: Identifiable, Equatable, Codable {
@@ -220,7 +259,7 @@ final class AssistantViewModel {
             I'm not sure what you'd like me to do.
             Say “help” and I'll show you the way.
             """
-            characterState = .idle
+            characterState = .confused
         }
     }
 
@@ -608,20 +647,137 @@ final class AssistantViewModel {
     }
 }
 
-struct VectorEyePose: Equatable {
-    var centerX: CGFloat = 0
-    var centerY: CGFloat = 0
-    var scaleX: CGFloat = 1
-    var scaleY: CGFloat = 1
-    var angle: Double = 0
-    var upperLid: CGFloat = 0
-    var lowerLid: CGFloat = 0
+// MARK: - Kaomoji-style face
+//
+// The resting face keeps the original round glowing eyes. Expressions swap
+// each eye for a simple glowing glyph, like a kaomoji:
+//   joy (^‿^) (◕‿◕) (^o^)/ ヽ(^▽^)/   cute (UωU)   angry (> <)
+//   shocked (°□°)   confused (o O)   thinking (・ ・)   sleepy (- -)
+
+enum EyeGlyph: Equatable {
+    case orb        // ◕ original round glowing eye
+    case ring       // o
+    case bigRing    // O
+    case dot        // ・
+    case happyArc   // ^
+    case uArc       // U  (UwU)
+    case line       // -
+    case chevron    // > on the left eye, < on the right
+
+    var canBlink: Bool {
+        switch self {
+        case .orb, .ring, .bigRing, .dot: return true
+        default: return false
+        }
+    }
+}
+
+enum MouthGlyph: Equatable {
+    case none
+    case smile   // ‿
+    case cat     // ω
+    case open    // o
+    case square  // □
+    case grin    // ▽
+}
+
+struct FaceExpression: Equatable {
+    var left: EyeGlyph = .orb
+    var right: EyeGlyph = .orb
+    var mouth: MouthGlyph = .none
+    var arms = false          // ヽ( )/
+    var eyeScale: CGFloat = 1
     var spacing: CGFloat = 74
+}
 
-    static let neutral = VectorEyePose()
+struct FaceMotion: Equatable {
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var tilt: Double = 0
+    var armWave: Double = 0
+}
 
-    static func glance(_ x: CGFloat, _ y: CGFloat = 0) -> VectorEyePose {
-        VectorEyePose(centerX: x, centerY: y, angle: Double(x) * 0.15)
+struct EyeShape: Shape {
+    var glyph: EyeGlyph
+    var mirrored: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        func point(_ px: CGFloat, _ py: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + (mirrored ? 1 - px : px) * w, y: rect.minY + py * h)
+        }
+        switch glyph {
+        case .orb, .bigRing:
+            path.addEllipse(in: rect.insetBy(dx: w * 0.1, dy: h * 0.1))
+        case .ring:
+            path.addEllipse(in: rect.insetBy(dx: w * 0.27, dy: h * 0.27))
+        case .dot:
+            path.addEllipse(in: rect.insetBy(dx: w * 0.4, dy: h * 0.4))
+        case .happyArc:
+            path.move(to: point(0.12, 0.7))
+            path.addQuadCurve(to: point(0.88, 0.7), control: point(0.5, 0.0))
+        case .uArc:
+            path.move(to: point(0.15, 0.25))
+            path.addQuadCurve(to: point(0.85, 0.25), control: point(0.5, 1.15))
+        case .line:
+            path.move(to: point(0.1, 0.52))
+            path.addLine(to: point(0.9, 0.52))
+        case .chevron:
+            path.move(to: point(0.22, 0.2))
+            path.addLine(to: point(0.8, 0.5))
+            path.addLine(to: point(0.22, 0.8))
+        }
+        return path
+    }
+}
+
+struct MouthShape: Shape {
+    var glyph: MouthGlyph
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        func point(_ px: CGFloat, _ py: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + px * w, y: rect.minY + py * h)
+        }
+        switch glyph {
+        case .none:
+            break
+        case .smile:
+            path.move(to: point(0.12, 0.2))
+            path.addQuadCurve(to: point(0.88, 0.2), control: point(0.5, 1.1))
+        case .cat:
+            path.move(to: point(0.06, 0.25))
+            path.addQuadCurve(to: point(0.5, 0.3), control: point(0.28, 1.1))
+            path.addQuadCurve(to: point(0.94, 0.25), control: point(0.72, 1.1))
+        case .open:
+            path.addEllipse(in: rect.insetBy(dx: w * 0.34, dy: h * 0.08))
+        case .square:
+            path.addRoundedRect(in: rect.insetBy(dx: w * 0.3, dy: h * 0.05), cornerSize: CGSize(width: 3, height: 3))
+        case .grin:
+            path.move(to: point(0.2, 0.12))
+            path.addLine(to: point(0.8, 0.12))
+            path.addLine(to: point(0.5, 0.92))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// ヽ  / celebration arms beside the eyes.
+struct ArmsShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        path.move(to: CGPoint(x: rect.minX + w * 0.1, y: rect.minY + h * 0.72))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.02, y: rect.minY + h * 0.18))
+        path.move(to: CGPoint(x: rect.minX + w * 0.9, y: rect.minY + h * 0.72))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.98, y: rect.minY + h * 0.18))
+        return path
     }
 }
 
@@ -631,142 +787,313 @@ struct CharacterView: View {
     var voiceLevel: Double
     var onTap: () -> Void
 
-    @State private var pose = VectorEyePose.neutral
+    @State private var face = FaceExpression()
+    @State private var motion = FaceMotion()
     @State private var hovering = false
-    @State private var pulse = false
+    @State private var blinking = false
+
+    // Same size as the original round eyes: 82 × 84 points, glow radius 70.
+    private let eyeWidth: CGFloat = 82
+    private let eyeHeight: CGFloat = 84
 
     private var glow: Color {
         switch state {
         case .error: return .red
         case .alert: return .yellow
+        case .angry: return Color(red: 1.0, green: 0.36, blue: 0.24)
+        case .cute: return Color(red: 1.0, green: 0.55, blue: 0.82)
         case .thinking: return .orange
-        case .sleeping: return tint.opacity(0.55)
+        case .sleeping, .quiet: return tint.opacity(0.55)
         default: return tint
         }
     }
 
-    var body: some View {
-        HStack(spacing: pose.spacing) {
-            vectorEye(side: -1)
-            vectorEye(side: 1)
+    /// Eyes grow with your voice while listening.
+    private var voiceBoost: CGFloat {
+        state == .listening ? CGFloat(min(max(voiceLevel, 0), 1)) * 0.35 : 0
+    }
+
+    private var followsPointer: Bool {
+        switch state {
+        case .idle, .happy, .listening, .cute: return true
+        default: return false
         }
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: face.spacing) {
+                eye(face.left, mirrored: false)
+                eye(face.right, mirrored: true)
+            }
+            // The mouth floats below the eyes so the eyes stay exactly where
+            // they were in the original layout, with or without a mouth.
+            mouth
+                .offset(y: eyeHeight / 2 + 20)
+            if face.arms {
+                    ArmsShape()
+                        .stroke(glow, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .overlay(
+                            ArmsShape()
+                                .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        )
+                        .frame(width: eyeWidth * 2 + face.spacing + 110, height: 110)
+                        .rotationEffect(.degrees(motion.armWave))
+                        .shadow(color: glow.opacity(0.8), radius: 12)
+                        .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .rotationEffect(.degrees(motion.tilt))
+        .offset(x: motion.x, y: motion.y)
         .frame(width: 280, height: 150)
         .contentShape(Rectangle())
-        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: pose)
+        .animation(.spring(response: 0.32, dampingFraction: 0.7), value: face)
+        .animation(.spring(response: 0.3, dampingFraction: 0.66), value: motion)
+        .animation(.easeInOut(duration: 0.07), value: blinking)
+        .animation(.easeOut(duration: 0.12), value: voiceLevel)
         .onContinuousHover { phase in
             switch phase {
             case .active(let point):
                 hovering = true
-                let dx = max(-1, min(1, (point.x - 140) / 140))
-                let dy = max(-1, min(1, (point.y - 75) / 75))
-                var look = pose
-                look.centerX = dx * 22
-                look.centerY = dy * 14
-                look.angle = Double(dx) * 6
-                pose = look
+                guard followsPointer else { return }
+                motion.x = max(-1, min(1, (point.x - 140) / 140)) * 18
+                motion.y = max(-1, min(1, (point.y - 75) / 75)) * 10
             case .ended:
                 hovering = false
-                if state != .thinking { pose = expressionPose }
-            }
-        }
-        .onTapGesture {
-            pose = VectorEyePose(scaleX: 1.05, scaleY: 1.12, angle: 0, upperLid: 0.05, spacing: 58)
-            onTap()
-        }
-        .task(id: state) {
-            pulse.toggle()
-            guard state != .sleeping else {
-                pose = VectorEyePose(scaleY: 0.16, spacing: 74)
-                return
-            }
-            if state == .thinking {
-                while !Task.isCancelled {
-                    pose = VectorEyePose.glance(pose.centerX >= 0 ? -18 : 18, -4)
-                    try? await Task.sleep(for: .milliseconds(700))
+                if followsPointer {
+                    motion.x = 0
+                    motion.y = 0
                 }
-                return
             }
-            pose = expressionPose
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Double.random(in: 3.2...6.8)))
-                if Task.isCancelled { continue }
-                if state == .listening || state == .speaking { continue }
-                await playIdle()
-                if !hovering { pose = expressionPose }
+        }
+        .onTapGesture { onTap() }
+        .task(id: state) {
+            await run(state)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Assistant face")
+        .accessibilityValue(state.rawValue)
+    }
+
+    // MARK: Drawing
+
+    private func eye(_ glyph: EyeGlyph, mirrored: Bool) -> some View {
+        let shown: EyeGlyph = blinking && glyph.canBlink ? .line : glyph
+        let scale = face.eyeScale * (1 + voiceBoost)
+        return ZStack {
+            if shown == .orb {
+                // Original round glowing eye, same gradient as before.
+                Capsule()
+                    .fill(
+                        RadialGradient(
+                            colors: [.white.opacity(0.98), glow, glow.opacity(0.25)],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 70 * scale
+                        )
+                    )
+            } else {
+                neon(EyeShape(glyph: shown, mirrored: mirrored), width: shown == .dot ? 20 : 14)
             }
+        }
+        .frame(width: eyeWidth * scale, height: eyeHeight * scale)
+        .shadow(color: glow.opacity(0.85), radius: hovering ? 32 : 18 + voiceLevel * 20)
+        .id(shown)
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+
+    private var mouth: some View {
+        neon(MouthShape(glyph: face.mouth), width: 8)
+            .frame(width: 58, height: 26)
+            .shadow(color: glow.opacity(0.8), radius: 10)
+            .opacity(face.mouth == .none ? 0 : 1)
+            .scaleEffect(face.mouth == .none ? 0.5 : 1)
+    }
+
+    private func neon<S: Shape>(_ shape: S, width: CGFloat) -> some View {
+        ZStack {
+            shape.stroke(glow, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            shape.stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: width * 0.42, lineCap: .round, lineJoin: .round))
         }
     }
 
-    private var expressionPose: VectorEyePose {
+    // MARK: Expressions
+
+    private static let joyFaces: [FaceExpression] = [
+        FaceExpression(left: .happyArc, right: .happyArc, mouth: .smile, spacing: 62),            // (^‿^)
+        FaceExpression(left: .orb, right: .orb, mouth: .smile, eyeScale: 0.95, spacing: 66),      // (◕‿◕)
+        FaceExpression(left: .happyArc, right: .happyArc, mouth: .open, arms: true, spacing: 62), // ヽ(^o^)/
+        FaceExpression(left: .happyArc, right: .happyArc, mouth: .grin, arms: true, spacing: 62)  // ヽ(^▽^)/
+    ]
+
+    private func expression(for state: CharacterState) -> FaceExpression {
         switch state {
+        case .idle:
+            return FaceExpression()
+        case .listening:
+            return FaceExpression(eyeScale: 1.04, spacing: 64)
+        case .speaking:
+            return FaceExpression(mouth: .open, spacing: 66)
         case .happy:
-            return VectorEyePose(scaleX: 1.04, scaleY: 1.08, spacing: 60)
-        case .listening, .speaking:
-            return VectorEyePose(scaleY: 1.1 + voiceLevel * 0.2, spacing: 62)
-        case .alert, .error:
-            return VectorEyePose(scaleX: 1.08, scaleY: 0.62, spacing: 80)
-        default:
-            let heard = CGFloat(min(max(voiceLevel, 0), 1))
-            return VectorEyePose(scaleY: 1 + heard * 0.18, spacing: 74 - heard * 8)
+            return Self.joyFaces.randomElement() ?? FaceExpression()
+        case .cute:
+            return FaceExpression(left: .uArc, right: .uArc, mouth: .cat, spacing: 60)            // (UωU)
+        case .thinking:
+            return FaceExpression(eyeScale: 0.82, spacing: 72)                                    // (• •) small round eyes
+        case .angry:
+            return FaceExpression(left: .chevron, right: .chevron, spacing: 58)                   // (> <)
+        case .alert:
+            return FaceExpression(left: .dot, right: .dot, spacing: 64)                           // (・ ・) wary
+        case .confused:
+            return FaceExpression(left: .ring, right: .bigRing, spacing: 70)                      // (o O)
+        case .shocked, .error:
+            return FaceExpression(left: .ring, right: .ring, mouth: .square, eyeScale: 1.1, spacing: 76) // (°□°)
+        case .sleeping, .quiet:
+            return FaceExpression(left: .line, right: .line, spacing: 72)                         // (- -)
         }
     }
 
-    private func vectorEye(side: CGFloat) -> some View {
-        let width = 82 * pose.scaleX
-        let height = max(8, 84 * pose.scaleY)
-        return Capsule()
-            .fill(
-                RadialGradient(
-                    colors: [.white.opacity(0.98), glow, glow.opacity(0.25)],
-                    center: .center,
-                    startRadius: 2,
-                    endRadius: 70
-                )
-            )
-            .frame(width: width, height: height)
-            .rotationEffect(.degrees(pose.angle * side))
-            .offset(x: pose.centerX, y: pose.centerY)
-            .shadow(color: glow.opacity(0.85), radius: hovering ? 32 : 18 + voiceLevel * 20)
-    }
+    private func run(_ state: CharacterState) async {
+        motion = FaceMotion()
+        blinking = false
+        face = expression(for: state)
 
-    private func playIdle() async {
-        let blink = Int.random(in: 0...4) < 3
-        if blink {
-            await blinkEyes()
-            return
+        switch state {
+        case .idle, .listening, .alert:
+            await blinkLoop(glances: state == .idle)
+
+        case .speaking:
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(180))
+                face.mouth = face.mouth == .open ? .smile : .open
+            }
+
+        case .happy:
+            for _ in 0..<2 where !Task.isCancelled {
+                motion.y = -12
+                motion.armWave = face.arms ? 6 : 0
+                try? await Task.sleep(for: .milliseconds(170))
+                motion.y = 0
+                motion.armWave = face.arms ? -6 : 0
+                try? await Task.sleep(for: .milliseconds(190))
+            }
+            motion.armWave = 0
+            await blinkLoop(glances: false)
+
+        case .cute:
+            var right = true
+            while !Task.isCancelled {
+                motion.tilt = right ? 6 : -6
+                right.toggle()
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+
+        case .thinking:
+            var right = true
+            while !Task.isCancelled {
+                motion.y = -10
+                motion.x = right ? 16 : -16
+                right.toggle()
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+
+        case .angry:
+            for offset: CGFloat in [-8, 8, -6, 6, -3, 0] where !Task.isCancelled {
+                motion.x = offset
+                try? await Task.sleep(for: .milliseconds(55))
+            }
+
+        case .shocked:
+            face.eyeScale = 0.7
+            try? await Task.sleep(for: .milliseconds(90))
+            face = expression(for: .shocked)
+            motion.y = -6
+
+        case .error:
+            motion.y = -6
+            try? await Task.sleep(for: .milliseconds(650))
+            face = expression(for: .confused)
+            await confusedLoop()
+
+        case .confused:
+            await confusedLoop()
+
+        case .sleeping, .quiet:
+            // Slow breathing.
+            while !Task.isCancelled {
+                motion.y = 3
+                try? await Task.sleep(for: .seconds(1.8))
+                motion.y = -1
+                try? await Task.sleep(for: .seconds(1.8))
+            }
         }
-        guard !hovering else { return }
-        let clips: [VectorEyePose] = [
-            .glance(-20),
-            .glance(20, 2),
-            .glance(CGFloat.random(in: -6...6), -14),
-            VectorEyePose(scaleY: 0.45, spacing: 74),
-            VectorEyePose(scaleX: 1.08, scaleY: 1.12, spacing: 52)
-        ]
-        pose = clips.randomElement() ?? .neutral
-        try? await Task.sleep(for: .milliseconds(700))
     }
 
-    private func blinkEyes() async {
-        let open = hovering ? pose : expressionPose
-        let shut = VectorEyePose(
-            centerX: open.centerX,
-            centerY: open.centerY,
-            scaleX: open.scaleX,
-            scaleY: 0.1,
-            angle: open.angle,
-            spacing: open.spacing
-        )
-        pose = shut
-        try? await Task.sleep(for: .milliseconds(120))
-        pose = open
+    private func confusedLoop() async {
+        var flip = false
+        while !Task.isCancelled {
+            motion.tilt = flip ? -6 : 9
+            try? await Task.sleep(for: .seconds(Double.random(in: 1.2...2.0)))
+            guard !Task.isCancelled else { return }
+            flip.toggle()
+            // Swap which eye is the big "O".
+            let left = face.left
+            face.left = face.right
+            face.right = left
+        }
+    }
+
+    private func blinkLoop(glances: Bool) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(Double.random(in: 3.0...6.5)))
+            guard !Task.isCancelled else { return }
+            if !glances || Int.random(in: 0...3) > 0 {
+                await blink()
+            } else if !hovering {
+                motion.x = [-16, 16, 0].randomElement() ?? 0
+                motion.y = [0, -8].randomElement() ?? 0
+                try? await Task.sleep(for: .milliseconds(800))
+                if !hovering {
+                    motion.x = 0
+                    motion.y = 0
+                }
+            }
+        }
+    }
+
+    private func blink() async {
+        blinking = true
+        try? await Task.sleep(for: .milliseconds(110))
+        blinking = false
         if Int.random(in: 0...9) == 0 {
-            try? await Task.sleep(for: .milliseconds(180))
-            pose = shut
-            try? await Task.sleep(for: .milliseconds(110))
-            pose = open
+            try? await Task.sleep(for: .milliseconds(170))
+            blinking = true
+            try? await Task.sleep(for: .milliseconds(100))
+            blinking = false
         }
     }
+}
+
+#Preview("Expressions") {
+    let states: [CharacterState] = [
+        .idle, .happy, .cute, .thinking, .listening, .speaking,
+        .angry, .alert, .confused, .shocked, .error, .sleeping
+    ]
+    ScrollView {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340))], spacing: 28) {
+            ForEach(states, id: \.self) { state in
+                VStack(spacing: 8) {
+                    CharacterView(state: state, tint: .cyan, voiceLevel: 0.3) {}
+                    Text(state.rawValue)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+        }
+        .padding(24)
+    }
+    .background(DeskBackground())
+    .preferredColorScheme(.dark)
 }
 
 @MainActor
@@ -783,6 +1110,9 @@ struct ContentView: View {
     @State private var chatMemory = HomeConversationMemory()
     @State private var showCaseBrowser = false
     @State private var speech = HomeSpeech()
+    @State private var homeVisible = false
+    @State private var expressionResetTask: Task<Void, Never>?
+    @AppStorage("maDeskAssistant.home.sendVoiceAfterPause.v1") private var sendVoiceAfterPause = false
     @Query(sort: \PracticeCase.updatedAt, order: .reverse) private var allCases: [PracticeCase]
     
 
@@ -910,13 +1240,20 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 740)
+        .onAppear { homeVisible = true }
         .onChange(of: speech.isListening) { _, listening in
+            guard !isGenerating else { return }
             assistant.characterState = listening ? .listening : (assistant.isSleeping ? .sleeping : .idle)
-            if listening {
-                assistant.responseText = "Microphone is on. Speak a fictional sentence. The words show above the text box, and the eyes grow when sound comes in."
-            }
+        }
+        .onChange(of: isGenerating) { _, generating in
+            speech.setControlsOnly(generating)
+        }
+        .onChange(of: sendVoiceAfterPause) { _, _ in
+            // Changing submission policy must never submit an utterance captured under the old policy.
+            speech.stop()
         }
         .onChange(of: assistant.activeProfileID) { _, _ in
+            speech.stop()
             cancelGeneration()
             caseConversation.reset()
             chatMemory.reset()
@@ -932,6 +1269,7 @@ struct ContentView: View {
             assistant.characterState = .alert
         }
         .onDisappear {
+            homeVisible = false
             cancelGeneration()
             speech.stop()
             caseConversation.reset()
@@ -1019,6 +1357,33 @@ struct ContentView: View {
 
     private var commandPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: 790, alignment: .leading)
+            Text(sendVoiceAfterPause
+                 ? "Auto-send is on: finalized speech runs through Ask, including commands that can save or edit fictional cases/tasks. Say ‘stop listening’ or ‘you can stop now’ to turn capture off. Fictional data only."
+                 : "Review mode: speech stays in the input for Ask. Enable auto-send above for hands-free replies. Say ‘stop listening’ to turn capture off.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+                .frame(maxWidth: 790, alignment: .leading)
+            Text(speech.status)
+                .font(.caption)
+                .foregroundStyle(.cyan.opacity(0.85))
+                .textSelection(.enabled)
+                .frame(maxWidth: 790, alignment: .leading)
+            DisclosureGroup("Home voice pause settings") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Pause: \(speech.pauseSeconds, specifier: "%.1f") seconds")
+                    Slider(value: Binding(get: { speech.pauseSeconds }, set: { speech.pauseSeconds = $0 }), in: 1...5, step: 0.5)
+                    Text("Sound threshold: \(speech.soundThresholdDB, specifier: "%.0f") dBFS")
+                    Slider(value: Binding(get: { speech.soundThresholdDB }, set: { speech.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
+                    Text("Less-negative thresholds ignore more quiet sound but can miss quiet speech. Background noise can delay completion. Wait for finalization before speaking again.")
+                        .font(.caption)
+                }.foregroundStyle(.white.opacity(0.8))
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .frame(maxWidth: 790, alignment: .leading)
             if speech.isListening || !speech.liveText.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -1058,19 +1423,18 @@ struct ContentView: View {
             )
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 16))
+            .disabled(speech.isListening || speech.isStarting)
             .onSubmit {
                 submitHomeInput()
             }
 
             Button {
-                speech.toggle { spoken in
-                    assistant.commandText = spoken
-                }
+                toggleHomeVoice()
             } label: {
-                Image(systemName: speech.isListening ? "mic.fill" : "mic")
+                Image(systemName: (speech.isListening || speech.isStarting) ? "mic.fill" : "mic")
             }
             .buttonStyle(.bordered)
-            .tint(speech.isListening ? .red : .cyan)
+            .tint((speech.isListening || speech.isStarting) ? .red : .cyan)
             .help(speech.status)
 
             Button {
@@ -1164,8 +1528,44 @@ struct ContentView: View {
         .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func submitHomeInput() {
+    private func toggleHomeVoice() {
+        speech.toggle(onText: { spoken in
+            guard homeVisible, !isGenerating else { return }
+            assistant.commandText = spoken
+        }, onUtterance: { spoken in
+            guard homeVisible else { return false }
+            guard sendVoiceAfterPause else { return false }
+            guard !isGenerating else { return true }
+            let input = HomeSpeech.removingWakePrefix(spoken)
+            guard !input.isEmpty else { return true }
+            assistant.commandText = input
+            submitHomeInput(fromVoice: true)
+            speech.setControlsOnly(isGenerating)
+            return homeVisible && sendVoiceAfterPause
+        }, onStoppedByVoice: {
+            // Do not send a stop utterance to AI or to saved-note/task routes.
+            assistant.commandText = ""
+            if !isGenerating {
+                assistant.responseText = "Microphone off. Click the microphone when you want me to listen again."
+                assistant.characterState = assistant.isSleeping ? .sleeping : .idle
+            }
+        })
+        speech.setControlsOnly(isGenerating)
+    }
+
+    private func submitHomeInput(fromVoice: Bool = false) {
+        if HomeSpeech.isStopCommand(assistant.commandText) {
+            speech.stop(reason: "Microphone off by command.")
+            assistant.commandText = ""
+            if !isGenerating {
+                assistant.responseText = "Microphone off. Click the microphone to listen again."
+                assistant.characterState = assistant.isSleeping ? .sleeping : .idle
+            }
+            return
+        }
         guard !isGenerating else { return }
+        // Manual Ask ends capture to prevent the same partial utterance being submitted again.
+        if !fromVoice { speech.stop() }
 
         let input = assistant.commandText.trimmingCharacters(
             in: .whitespacesAndNewlines
@@ -1186,6 +1586,19 @@ struct ContentView: View {
         if HomeTurnRouter.isFreshPrompt(input) {
             assistant.commandText = ""
             clearHomeScreen()
+            return
+        }
+
+        // "Show me your angry face": show the expression, then relax back to idle.
+        if !chatMemory.awaitingNote, let expression = CharacterState.requestedExpression(in: input) {
+            assistant.commandText = ""
+            finishTurn(input, expressionReply(for: expression), state: expression)
+            expressionResetTask?.cancel()
+            expressionResetTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, assistant.characterState == expression else { return }
+                assistant.characterState = assistant.isSleeping ? .sleeping : .idle
+            }
             return
         }
 
@@ -1270,6 +1683,19 @@ struct ContentView: View {
         assistant.responseText = reply
         assistant.characterState = .idle
         chatMemory.remember(user: "clear", assistant: reply)
+    }
+
+    private func expressionReply(for state: CharacterState) -> String {
+        switch state {
+        case .angry: return "(> <) Grr! Don't worry, I'm not actually mad."
+        case .confused: return "(o O)? This is my confused face."
+        case .shocked: return "(°□°) Whoa!"
+        case .thinking: return "(• •) Hmm, let me think…"
+        case .happy: return "ヽ(^▽^)/ Yay!"
+        case .cute: return "(UωU) Hehe."
+        case .sleeping: return "(- -) So sleepy… say “wake up” if you need me."
+        default: return "Like this?"
+        }
     }
 
     private func finishTurn(_ user: String, _ reply: String, state: CharacterState) {
