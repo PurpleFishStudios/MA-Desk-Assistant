@@ -3,57 +3,194 @@ import UniformTypeIdentifiers
 
 struct DictationTestView: View {
     @Environment(DeskDictationModule.self) private var dictation
+    @State private var voice = DeskVoiceCapture()
+    @State private var soap = DeskSOAPPreview()
     @State private var showImporter = false
     @State private var importError: String?
+    @State private var rosDraft = ""
+    @State private var screenActive = false
+    @State private var startTask: Task<Void, Never>?
+    @State private var summaryTask: Task<Void, Never>?
+    @State private var summaryRequestID = UUID()
+    @AppStorage("desk.voice.resumeInWorkshop.v1") private var resumeListening = false
     let profileName: String
+
+    private var capturing: Bool { voice.mode != .off || voice.isStarting }
+    private var locked: Bool { capturing || dictation.isBusy }
 
     var body: some View {
         @Bindable var dictation = dictation
-        VStack(alignment: .leading, spacing: 18) {
-            Label("Dictation Test", systemImage: "waveform")
-                .font(.largeTitle.weight(.semibold))
-            Text("Profile: \(profileName)")
-                .foregroundStyle(.secondary)
-            Text("Fictional recordings only. This screen does not record your microphone, save notes, or submit assistant commands.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Button("Prepare English Test Model") {
-                    Task { await dictation.prepare() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Label("Dictation Workshop", systemImage: "waveform")
+                    .font(.largeTitle.weight(.semibold))
+                Text("Profile: \(profileName)").foregroundStyle(.secondary)
+                Text("Fictional data only. Draft workspace: no case saving, chart submission, or external AI service. Listening starts manually, or on entering this screen if you explicitly enable automatic resume. Previously granted system permissions are reused.")
+                    .foregroundStyle(.secondary)
+                GroupBox("Microphone — local English recognition") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Button("Enable Hey Computer") { startVoice(armed: true) }
+                                .disabled(locked)
+                            Button("Dictate Now") { startVoice(armed: false) }
+                                .disabled(locked)
+                            Button("Stop Microphone") { stopVoice() }
+                                .disabled(!capturing)
+                        }
+                        Toggle("Resume Hey Computer listening when this screen opens", isOn: $resumeListening)
+                        Text("Off by default. Applies only to this workshop, not the Home screen or a closed app. Automatic resume never opens a permission prompt; grant access using a listening button first.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(voice.status).textSelection(.enabled)
+                        ProgressView(value: voice.inputLevel, total: 1)
+                            .help("Approximate input sound level; not proof of speech recognition.")
+                        HStack {
+                            Text("Completed dictation chunks: \(voice.completedChunks)")
+                            Button("Finish Turn Now") { voice.finishCurrentTurn() }
+                                .disabled(!capturing || voice.isStarting || voice.isFinalizing)
+                        }
+                        DisclosureGroup("Pause detection settings") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Command pause: \(voice.commandPause, specifier: "%.1f") seconds")
+                                Slider(value: Binding(get: { voice.commandPause }, set: { voice.commandPause = $0 }), in: 0.8...3, step: 0.1)
+                                Text("Dictation pause: \(voice.dictationPause, specifier: "%.1f") seconds")
+                                Slider(value: Binding(get: { voice.dictationPause }, set: { voice.dictationPause = $0 }), in: 1.5...6, step: 0.5)
+                                Text("Sound threshold: \(voice.soundThresholdDB, specifier: "%.0f") dBFS")
+                                Slider(value: Binding(get: { voice.soundThresholdDB }, set: { voice.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
+                                Text("A less-negative threshold ignores more quiet sound but can miss quiet speech. A more-negative threshold hears quieter sound but background noise can delay turn completion. These settings are temporary for this screen instance.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.padding(.top, 8)
+                        }
+                        Text("Say a command, then pause: ‘hey computer start dictation’, ‘hey computer stop dictation’, ‘hey computer summarize my notes’, ‘hey computer add more’, or ‘hey computer stop listening’. Silence finalizes a turn; it does not switch off wake listening or automatically summarize notes. Wait for finalization to finish before speaking again.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if !voice.heard.isEmpty {
+                            Text("Recognizer: \(voice.heard)").font(.caption).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .disabled(dictation.isBusy || dictation.isReady)
-                Button("Choose Audio File") { showImporter = true }
-                    .disabled(dictation.isBusy || !dictation.isReady)
-                Button("Discard Transcript") { dictation.discard() }
-                    .disabled(dictation.isBusy || dictation.transcript.isEmpty)
-                if dictation.isBusy { ProgressView().controlSize(.small) }
-            }
-            Text(dictation.status)
-                .font(.callout)
-                .textSelection(.enabled)
-            if let importError {
-                Text(importError).foregroundStyle(.red)
-            }
-            Text("Review and edit the draft below:")
-                .font(.headline)
-            TextEditor(text: $dictation.transcript)
-                .font(.body)
-                .frame(minHeight: 250)
-                .disabled(dictation.isBusy)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.3)))
-            Text("Transcripts are temporary and are cleared when leaving this screen or changing profiles. The small English model is for integration testing, not clinical validation.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                GroupBox("Existing WhisperKit audio-file test") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Button("Prepare English Test Model") {
+                                Task { await dictation.prepare() }
+                            }.disabled(locked || dictation.isReady)
+                            Button("Choose Audio File") { showImporter = true }
+                                .disabled(locked || !dictation.isReady || soap.isBusy)
+                            if dictation.isBusy { ProgressView().controlSize(.small) }
+                        }
+                        Text(dictation.status).font(.callout).textSelection(.enabled)
+                        Text("Import replaces the temporary transcript. First model preparation may download model files; transcription uses the existing local WhisperKit module.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let importError { Text(importError).foregroundStyle(.red) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text("Source draft — review transcription before summarizing").font(.headline)
+                TextEditor(text: $dictation.transcript)
+                    .frame(height: 200)
+                    .disabled(locked)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.3)))
+                Text("Editing is locked while listening so partial recognition cannot overwrite your typing. Stop the microphone before correcting text.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Generate SOAP Preview") { summarize() }
+                        .disabled(locked || soap.isBusy || dictation.transcript.isEmpty)
+                    Button("Cancel Summary / Keep Source") { invalidateSummary() }
+                        .disabled(!soap.isBusy)
+                    Button("Discard Workspace") { discard() }
+                        .disabled(dictation.isBusy)
+                    if soap.isBusy { ProgressView().controlSize(.small) }
+                }
+                Text(soap.status).font(.callout).textSelection(.enabled)
+                if !soap.text.isEmpty {
+                    if soap.source != dictation.transcript.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        Text("Source has changed. This summary is stale; generate it again.").foregroundStyle(.orange)
+                    }
+                    Text("Unverified SOAP preview").font(.headline)
+                    Text(soap.text).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+                Divider()
+                Text("Automatic ROS draft").font(.headline)
+                Text("Recomputed from the source whenever text changes. This is not your saved case ROS. Manual changes here last only until the source changes. Simple phrase/negation rules can miss context; review every selection. No unmentioned systems are set to normal.")
+                    .font(.caption).foregroundStyle(.secondary)
+                PracticeTemplateEditor(title: "Review of systems — temporary", kind: .ros, stored: $rosDraft)
+                Text("Listening works only while this screen is open and the Mac/app are running. This is a speech-recognition wake-phrase prototype, not a dedicated low-power wake-word engine or a system-wide assistant.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(28)
         }
-        .padding(28)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio]) { result in
             switch result {
             case .success(let url):
                 importError = nil
                 Task { await dictation.transcribe(url) }
-            case .failure(let error):
-                importError = error.localizedDescription
+            case .failure(let error): importError = error.localizedDescription
             }
         }
-        .onDisappear { dictation.discard() }
+        .onAppear {
+            screenActive = true
+            rosDraft = DeskDraftROS.make(from: dictation.transcript)
+            if resumeListening { startVoice(armed: true, allowPermissionPrompt: false) }
+        }
+        .onChange(of: dictation.transcript) { _, text in
+            rosDraft = DeskDraftROS.make(from: text)
+            if soap.isBusy && soap.source != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                invalidateSummary()
+            }
+        }
+        .onChange(of: profileName) { _, _ in discard() }
+        .onDisappear {
+            screenActive = false
+            discard()
+        }
+    }
+
+    private func startVoice(armed: Bool, allowPermissionPrompt: Bool = true) {
+        startTask?.cancel()
+        startTask = Task { @MainActor in
+            guard screenActive, !Task.isCancelled else { return }
+            await voice.start(armed: armed, initialText: dictation.transcript,
+                allowPermissionPrompt: allowPermissionPrompt,
+                onDraft: { text in
+                    if text != dictation.transcript {
+                        if soap.isBusy { invalidateSummary() }
+                        dictation.transcript = text
+                    }
+                },
+                onSummary: { summarize() },
+                onInterrupt: { if soap.isBusy { invalidateSummary() } })
+        }
+    }
+
+    private func stopVoice() {
+        startTask?.cancel()
+        startTask = nil
+        voice.stop()
+    }
+
+    private func summarize() {
+        guard screenActive, !soap.isBusy else { return }
+        let source = dictation.transcript
+        let id = UUID()
+        summaryRequestID = id
+        summaryTask?.cancel()
+        summaryTask = Task { @MainActor in
+            guard screenActive, summaryRequestID == id, !Task.isCancelled else { return }
+            await soap.summarize(source)
+        }
+    }
+
+    private func invalidateSummary() {
+        summaryRequestID = UUID()
+        summaryTask?.cancel()
+        summaryTask = nil
+        soap.clear()
+    }
+
+    private func discard() {
+        stopVoice()
+        invalidateSummary()
+        dictation.discard()
+        rosDraft = ""
+        importError = nil
     }
 }

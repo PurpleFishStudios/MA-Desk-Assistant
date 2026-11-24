@@ -783,6 +783,8 @@ struct ContentView: View {
     @State private var chatMemory = HomeConversationMemory()
     @State private var showCaseBrowser = false
     @State private var speech = HomeSpeech()
+    @State private var homeVisible = false
+    @AppStorage("maDeskAssistant.home.sendVoiceAfterPause.v1") private var sendVoiceAfterPause = false
     @Query(sort: \PracticeCase.updatedAt, order: .reverse) private var allCases: [PracticeCase]
     
 
@@ -910,13 +912,20 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 740)
+        .onAppear { homeVisible = true }
         .onChange(of: speech.isListening) { _, listening in
+            guard !isGenerating else { return }
             assistant.characterState = listening ? .listening : (assistant.isSleeping ? .sleeping : .idle)
-            if listening {
-                assistant.responseText = "Microphone is on. Speak a fictional sentence. The words show above the text box, and the eyes grow when sound comes in."
-            }
+        }
+        .onChange(of: isGenerating) { _, generating in
+            speech.setControlsOnly(generating)
+        }
+        .onChange(of: sendVoiceAfterPause) { _, _ in
+            // Changing submission policy must never submit an utterance captured under the old policy.
+            speech.stop()
         }
         .onChange(of: assistant.activeProfileID) { _, _ in
+            speech.stop()
             cancelGeneration()
             caseConversation.reset()
             chatMemory.reset()
@@ -932,6 +941,7 @@ struct ContentView: View {
             assistant.characterState = .alert
         }
         .onDisappear {
+            homeVisible = false
             cancelGeneration()
             speech.stop()
             caseConversation.reset()
@@ -1019,6 +1029,33 @@ struct ContentView: View {
 
     private var commandPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: 790, alignment: .leading)
+            Text(sendVoiceAfterPause
+                 ? "Auto-send is on: finalized speech runs through Ask, including commands that can save or edit fictional cases/tasks. Say ‘stop listening’ or ‘you can stop now’ to turn capture off. Fictional data only."
+                 : "Review mode: speech stays in the input for Ask. Enable auto-send above for hands-free replies. Say ‘stop listening’ to turn capture off.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+                .frame(maxWidth: 790, alignment: .leading)
+            Text(speech.status)
+                .font(.caption)
+                .foregroundStyle(.cyan.opacity(0.85))
+                .textSelection(.enabled)
+                .frame(maxWidth: 790, alignment: .leading)
+            DisclosureGroup("Home voice pause settings") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Pause: \(speech.pauseSeconds, specifier: "%.1f") seconds")
+                    Slider(value: Binding(get: { speech.pauseSeconds }, set: { speech.pauseSeconds = $0 }), in: 1...5, step: 0.5)
+                    Text("Sound threshold: \(speech.soundThresholdDB, specifier: "%.0f") dBFS")
+                    Slider(value: Binding(get: { speech.soundThresholdDB }, set: { speech.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
+                    Text("Less-negative thresholds ignore more quiet sound but can miss quiet speech. Background noise can delay completion. Wait for finalization before speaking again.")
+                        .font(.caption)
+                }.foregroundStyle(.white.opacity(0.8))
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .frame(maxWidth: 790, alignment: .leading)
             if speech.isListening || !speech.liveText.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -1058,19 +1095,18 @@ struct ContentView: View {
             )
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 16))
+            .disabled(speech.isListening || speech.isStarting)
             .onSubmit {
                 submitHomeInput()
             }
 
             Button {
-                speech.toggle { spoken in
-                    assistant.commandText = spoken
-                }
+                toggleHomeVoice()
             } label: {
-                Image(systemName: speech.isListening ? "mic.fill" : "mic")
+                Image(systemName: (speech.isListening || speech.isStarting) ? "mic.fill" : "mic")
             }
             .buttonStyle(.bordered)
-            .tint(speech.isListening ? .red : .cyan)
+            .tint((speech.isListening || speech.isStarting) ? .red : .cyan)
             .help(speech.status)
 
             Button {
@@ -1164,8 +1200,44 @@ struct ContentView: View {
         .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func submitHomeInput() {
+    private func toggleHomeVoice() {
+        speech.toggle(onText: { spoken in
+            guard homeVisible, !isGenerating else { return }
+            assistant.commandText = spoken
+        }, onUtterance: { spoken in
+            guard homeVisible else { return false }
+            guard sendVoiceAfterPause else { return false }
+            guard !isGenerating else { return true }
+            let input = HomeSpeech.removingWakePrefix(spoken)
+            guard !input.isEmpty else { return true }
+            assistant.commandText = input
+            submitHomeInput(fromVoice: true)
+            speech.setControlsOnly(isGenerating)
+            return homeVisible && sendVoiceAfterPause
+        }, onStoppedByVoice: {
+            // Do not send a stop utterance to AI or to saved-note/task routes.
+            assistant.commandText = ""
+            if !isGenerating {
+                assistant.responseText = "Microphone off. Click the microphone when you want me to listen again."
+                assistant.characterState = assistant.isSleeping ? .sleeping : .idle
+            }
+        })
+        speech.setControlsOnly(isGenerating)
+    }
+
+    private func submitHomeInput(fromVoice: Bool = false) {
+        if HomeSpeech.isStopCommand(assistant.commandText) {
+            speech.stop(reason: "Microphone off by command.")
+            assistant.commandText = ""
+            if !isGenerating {
+                assistant.responseText = "Microphone off. Click the microphone to listen again."
+                assistant.characterState = assistant.isSleeping ? .sleeping : .idle
+            }
+            return
+        }
         guard !isGenerating else { return }
+        // Manual Ask ends capture to prevent the same partial utterance being submitted again.
+        if !fromVoice { speech.stop() }
 
         let input = assistant.commandText.trimmingCharacters(
             in: .whitespacesAndNewlines
