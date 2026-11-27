@@ -645,7 +645,7 @@ private struct PracticeCaseEditor: View {
                 attachCode(code)
             }
             .deskScreen()
-            .frame(minWidth: 900, minHeight: 680)
+            .desktopMinSize(width: 900, height: 680)
         }
         .sheet(isPresented: $showCPTPicker) {
             PracticeCPTPicker(
@@ -654,7 +654,7 @@ private struct PracticeCaseEditor: View {
                 attachCPT(code)
             }
             .deskScreen()
-            .frame(minWidth: 760, minHeight: 560)
+            .desktopMinSize(width: 760, height: 560)
         }
         .alert(
             "Case Assistant",

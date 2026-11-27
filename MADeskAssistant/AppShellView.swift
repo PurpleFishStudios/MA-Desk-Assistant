@@ -23,8 +23,8 @@ struct AppShellView: View {
         }
         .tint(DeskTheme.accent)
         .preferredColorScheme(.dark)
-        // Fixed minimum size stays for now; adaptive iPhone/iPad layout is a later step.
-        .frame(minWidth: 1_000, minHeight: 740)
+        // Mac window minimum only; iPad uses the full screen.
+        .desktopMinSize(width: 1_000, height: 740)
         .environment(dictation)
         .task {
             await localAI.prepareIfNeeded()

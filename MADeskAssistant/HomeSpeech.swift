@@ -121,6 +121,7 @@ final class HomeSpeech {
         sessionID = UUID()
         preparation?.cancel(); preparation = nil
         closeSession()
+        DeskAudioSession.deactivate()
         isStarting = false
         isListening = false
         isFinalizing = false
@@ -154,6 +155,11 @@ final class HomeSpeech {
         request.shouldReportPartialResults = true
         request.contextualStrings = ["hey computer", "stop listening", "you can stop now", "turn off the microphone"]
         self.request = request
+        do {
+            try DeskAudioSession.activateForRecording()
+        } catch {
+            stop(reason: "Microphone could not start: \(error.localizedDescription)"); return
+        }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {

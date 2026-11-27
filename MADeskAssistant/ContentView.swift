@@ -1239,7 +1239,7 @@ struct ContentView: View {
                 .background(.black.opacity(0.28))
             }
         }
-        .frame(minWidth: 900, minHeight: 740)
+        .desktopMinSize(width: 900, height: 740)
         .onAppear { homeVisible = true }
         .onChange(of: speech.isListening) { _, listening in
             guard !isGenerating else { return }

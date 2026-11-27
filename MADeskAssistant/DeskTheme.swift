@@ -86,6 +86,17 @@ extension View {
         modifier(DeskCardModifier(padding: padding, fill: fill))
     }
 
+    /// Minimum window/sheet size on the Mac only. iPad and iPhone screens
+    /// are smaller than these sizes, so they get no minimum.
+    @ViewBuilder
+    func desktopMinSize(width: CGFloat, height: CGFloat) -> some View {
+        #if os(macOS)
+        self.frame(minWidth: width, minHeight: height)
+        #else
+        self
+        #endif
+    }
+
     /// Centered content column with the same width and padding as Home.
     func deskColumn(maxWidth: CGFloat = DeskTheme.contentMaxWidth) -> some View {
         self

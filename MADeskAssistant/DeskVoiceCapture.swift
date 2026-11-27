@@ -100,6 +100,7 @@ final class DeskVoiceCapture {
         startupID = UUID()
         token = UUID()
         tearDown()
+        DeskAudioSession.deactivate()
         mode = .off
         isStarting = false
         isFinalizing = false
@@ -134,6 +135,11 @@ final class DeskVoiceCapture {
         request.shouldReportPartialResults = true
         request.contextualStrings = ["hey computer", "start dictation", "stop dictation", "summarize my notes", "add more", "continue dictation", "stop listening", "cough", "fever", "muscle aches"]
         self.request = request
+        do {
+            try DeskAudioSession.activateForRecording()
+        } catch {
+            stop(); status = "Microphone could not start: \(error.localizedDescription)"; return
+        }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {

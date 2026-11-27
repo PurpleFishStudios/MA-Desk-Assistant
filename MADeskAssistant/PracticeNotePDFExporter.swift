@@ -4,7 +4,15 @@
 //
 //  Created by Sebastian Esquerra on 9/30/26.
 //
+#if os(macOS)
 import AppKit
+fileprivate typealias PDFFont = NSFont
+fileprivate typealias PDFColor = NSColor
+#else
+import UIKit
+fileprivate typealias PDFFont = UIFont
+fileprivate typealias PDFColor = UIColor
+#endif
 import CoreGraphics
 import SwiftUI
 import UniformTypeIdentifiers
@@ -85,7 +93,7 @@ enum PracticeNotePDFExporter {
         var y: CGFloat = top
         var pageNumber = 0
 
-        func makeText(_ text: String, size: CGFloat, bold: Bool, color: NSColor = .black) -> NSAttributedString {
+        func makeText(_ text: String, size: CGFloat, bold: Bool, color: PDFColor = .black) -> NSAttributedString {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
             paragraph.lineSpacing = 3
@@ -94,8 +102,8 @@ enum PracticeNotePDFExporter {
                 string: text,
                 attributes: [
                     .font: bold
-                        ? NSFont.systemFont(ofSize: size, weight: .semibold)
-                        : NSFont.systemFont(ofSize: size),
+                        ? PDFFont.systemFont(ofSize: size, weight: .semibold)
+                        : PDFFont.systemFont(ofSize: size),
                     .foregroundColor: color,
                     .paragraphStyle: paragraph
                 ]
@@ -106,21 +114,30 @@ enum PracticeNotePDFExporter {
             ceil(
                 text.boundingRect(
                     with: CGSize(width: textWidth, height: 10_000),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading]
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    context: nil
                 ).height
             ) + 3
         }
 
         func draw(_ text: NSAttributedString, at position: CGFloat) {
             let height = measuredHeight(text)
+            #if os(macOS)
+            // AppKit page: origin at the bottom-left.
+            let drawY = pageRect.height - position - height
+            #else
+            // UIKit page is flipped in beginPage(): origin at the top-left.
+            let drawY = position
+            #endif
             text.draw(
                 with: CGRect(
                     x: left,
-                    y: pageRect.height - position - height,
+                    y: drawY,
                     width: textWidth,
                     height: height
                 ),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                context: nil
             )
         }
 
@@ -129,9 +146,16 @@ enum PracticeNotePDFExporter {
             pageNumber += 1
             y = top
 
+            #if os(macOS)
             let graphicsContext = NSGraphicsContext(cgContext: context, flipped: false)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = graphicsContext
+            #else
+            context.saveGState()
+            context.translateBy(x: 0, y: pageRect.height)
+            context.scaleBy(x: 1, y: -1)
+            UIGraphicsPushContext(context)
+            #endif
 
             let footer = makeText(
                 "Fictional practice case only — not a patient record, diagnosis, or billing document.    Page \(pageNumber)",
@@ -143,7 +167,12 @@ enum PracticeNotePDFExporter {
         }
 
         func endPage() {
+            #if os(macOS)
             NSGraphicsContext.restoreGraphicsState()
+            #else
+            UIGraphicsPopContext()
+            context.restoreGState()
+            #endif
             context.endPDFPage()
         }
 
@@ -158,7 +187,7 @@ enum PracticeNotePDFExporter {
             _ text: String,
             size: CGFloat = 11,
             bold: Bool = false,
-            color: NSColor = .black,
+            color: PDFColor = .black,
             spacingAfter: CGFloat = 8
         ) {
             let attributed = makeText(text, size: size, bold: bold, color: color)
