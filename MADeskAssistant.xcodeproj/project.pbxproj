@@ -59,7 +59,6 @@
 				DB5B5EEC308FB680008967EE /* notes.md */,
 				DB07236B306CCCB000206846 /* CREDITS.md */,
 				DB1146D23043968B00686D27 /* MADeskAssistant */,
-				DB8911F4308DD12500BFE96A /* Frameworks */,
 				DB1146D13043968B00686D27 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -70,13 +69,6 @@
 				DB1146D03043968B00686D27 /* MADeskAssistant.app */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		DB8911F4308DD12500BFE96A /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
