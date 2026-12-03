@@ -48,9 +48,13 @@ struct AppShellView: View {
 
     // MARK: Toolbar
 
+    private var isHome: Bool {
+        (selectedSection ?? .home) == .home
+    }
+
     @ToolbarContentBuilder
     private var shellToolbar: some ToolbarContent {
-        if (selectedSection ?? .home) != .home {
+        if !isHome {
             ToolbarItem(placement: .navigation) {
                 Button {
                     selectedSection = .home
@@ -76,6 +80,16 @@ struct AppShellView: View {
             #else
             toolButtons
             #endif
+        }
+
+        // Home only: the active profile, shown as initials in the top-right
+        // corner. Tap it to see who is active and switch profiles.
+        if isHome {
+            ToolbarItem(placement: .primaryAction) {
+                ProfileMenuButton(assistant: assistant, onManageProfiles: {
+                    selectedSection = .settings
+                })
+            }
         }
     }
 

@@ -1267,7 +1267,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 header
                     .padding(.horizontal, 28)
-                    .padding(.top, 16)
+                    .padding(.top, 12)
                     .frame(maxWidth: 1_100)
                     .frame(maxWidth: .infinity)
 
@@ -1320,6 +1320,22 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    // The eyes' glow is drawn outside their frame. Let it show
+                    // past the scroll edge, then fade the top 28 points so the
+                    // face dissolves when scrolled instead of being cut flat.
+                    .scrollClipDisabled()
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: min(1, 28 / max(proxy.size.height, 1))),
+                                .init(color: .black, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .padding(.top, -20)
+                    )
                 }
 
                 // Pinned bottom area: dock, input bar, then folded voice settings.
@@ -1400,33 +1416,33 @@ struct ContentView: View {
         DeskBackground()
     }
 
+    /// Figma guide: no title block on Home; the eyes are the hero.
+    /// The profile and status now live in the round profile button at the
+    /// top right of the toolbar (ProfileMenuButton), so Home keeps only a
+    /// small date line, and only where there is room for it (Mac, iPad).
+    @ViewBuilder
     private var header: some View {
-        // Figma guide: no title block on Home; the eyes are the hero.
-        // A small date on the left, profile and status on the right.
-        HStack(spacing: 16) {
-            Text(
-                Date.now,
-                format: .dateTime.weekday(.wide).month().day().hour().minute()
-            )
-            .font(.caption)
-            .foregroundStyle(DeskTheme.mutedText)
+        if showsDateLine {
+            HStack {
+                Text(
+                    Date.now,
+                    format: .dateTime.weekday(.wide).month().day().hour().minute()
+                )
+                .font(.caption)
+                .foregroundStyle(DeskTheme.mutedText)
+                .lineLimit(1)
 
-            Spacer()
-
-            Picker("Profile", selection: $assistant.selectedUser) {
-                ForEach(assistant.profiles) { profile in
-                    Text(profile.displayName)
-                        .tag(profile.displayName)
-                }
+                Spacer()
             }
-            .pickerStyle(.menu)
-            .frame(width: 175)
-
-            statusPill(
-                title: assistant.statusTitle,
-                color: assistant.statusColor
-            )
         }
+    }
+
+    private var showsDateLine: Bool {
+        #if os(iOS)
+        return horizontalSizeClass != .compact
+        #else
+        return true
+        #endif
     }
 
     // MARK: Home dock (Figma guide)
@@ -2311,22 +2327,6 @@ struct ContentView: View {
                 : "Generation stopped. Partial draft discarded."
             assistant.characterState = .idle
         }
-    }
-
-    private func statusPill(title: String, color: Color) -> some View {
-        HStack(spacing: 7) {
-            Circle()
-                .fill(color)
-                .frame(width: 9, height: 9)
-
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(DeskTheme.cardFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
     }
 }
 
