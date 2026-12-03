@@ -172,12 +172,12 @@ struct PracticeCasesView: View {
                     } label: {
                         Label("New", systemImage: "plus")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                     .help("New fictional case")
                 }
 
                 TextField("Search fake ID or note text", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(DeskGlassTextFieldStyle())
 
                 if !cases.isEmpty {
                     HStack {
@@ -331,7 +331,7 @@ struct PracticeCasesView: View {
                         Button("Create Fictional Case") {
                             addCase()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                     }
                 }
                 Text(
@@ -343,7 +343,7 @@ struct PracticeCasesView: View {
             .padding(16)
             .frame(minWidth: 230, idealWidth: 280, maxWidth: 320)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(Color.black.opacity(0.28))
+            .background(DeskTheme.cardFill.opacity(0.5))
 
             Divider()
 
@@ -801,7 +801,7 @@ private struct PracticeCaseEditor: View {
                     savedDraft = draft
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
             .keyboardShortcut("s", modifiers: .command)
             .disabled(!hasUnsavedChanges)
 
@@ -831,14 +831,17 @@ private struct PracticeCaseEditor: View {
             Button("Delete Note", role: .destructive) {
                 onDelete()
             }
+            .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(DeskCapsuleButtonStyle())
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(0.6))
+        .background(DeskTheme.backgroundColors[2].opacity(0.85))
         .overlay(alignment: .top) {
-            Divider()
+            Rectangle()
+                .fill(DeskTheme.cardStroke)
+                .frame(height: 1)
         }
     }
 
@@ -876,7 +879,7 @@ private struct PracticeCaseEditor: View {
                 "Ask: What diagnosis did I document? What is the plan?",
                 text: $assistantQuestion
             )
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(DeskGlassTextFieldStyle())
             .onSubmit {
                 answerCaseQuestion()
             }
@@ -885,7 +888,7 @@ private struct PracticeCaseEditor: View {
                 Button("Ask This Case") {
                     answerCaseQuestion()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
 
                 Button("What diagnosis did I document?") {
                     assistantQuestion = "What diagnosis did I document?"
@@ -925,7 +928,7 @@ private struct PracticeCaseEditor: View {
                 } label: {
                     Label("Add ICD-10 Code", systemImage: "plus.magnifyingglass")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DeskCapsuleButtonStyle())
             }
 
             Text(
@@ -982,7 +985,7 @@ private struct PracticeCaseEditor: View {
                             axis: .vertical
                         )
                         .lineLimit(1...5)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(DeskGlassTextFieldStyle())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1025,7 +1028,7 @@ private struct PracticeCaseEditor: View {
                 } label: {
                     Label("Add CPT Code", systemImage: "plus.magnifyingglass")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DeskCapsuleButtonStyle())
             }
 
             Text("Teaching subset only. Link each CPT code to the ICD-10-CM references already on this fictional case. This is not a final code pair.")
@@ -1672,7 +1675,7 @@ private struct PracticeCaseEditor: View {
                 .foregroundStyle(.secondary)
 
             TextField(title, text: text)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(DeskGlassTextFieldStyle())
         }
     }
 
@@ -1754,7 +1757,7 @@ private struct PracticeCodePicker: View {
             )
 
             TextField("Search code or term", text: $query)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(DeskGlassTextFieldStyle())
 
             if let errorMessage {
                 Text(errorMessage)
@@ -2002,7 +2005,7 @@ private struct PracticeCodePicker: View {
                         systemImage: alreadyAdded ? "checkmark.circle.fill" : "plus.circle.fill"
                     )
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                 .controlSize(.large)
                 .disabled(detail.requiresMoreCharacters || alreadyAdded)
 

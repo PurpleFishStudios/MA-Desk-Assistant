@@ -31,8 +31,10 @@ struct CPTReferenceView: View {
 
             DeskNotice("These short labels are for practice only. They are not the official CPT code set, and choosing one does not mean it is the correct billing code. Confirm the code, the linked ICD-10-CM reference, and the assignment before you submit.")
 
-            TextField("Search a code or term, such as 99213 or strep", text: $query)
-                .textFieldStyle(.roundedBorder)
+            DeskSearchField(
+                prompt: "Search a code or term, such as 99213 or strep",
+                text: $query
+            )
 
             Text(statusLine)
                 .font(.callout)
@@ -89,6 +91,7 @@ struct CPTReferenceView: View {
                     }
                     .tag(item.code)
                     .padding(.vertical, 4)
+                    .listRowSeparator(.hidden)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)

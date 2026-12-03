@@ -22,9 +22,11 @@ struct ICD10ReferenceView: View {
 
             DeskNotice("For fictional practice cases only. Search results are reference candidates, not diagnoses or final billing codes. Verify the Index, Tabular List, documentation, and applicable guidelines.")
 
-            TextField("Search a code or term, e.g. E11.9 or hypertension", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Search ICD-10-CM FY2027")
+            DeskSearchField(
+                prompt: "Search a code or term, e.g. E11.9 or hypertension",
+                text: $query,
+                accessibilityLabel: "Search ICD-10-CM FY2027"
+            )
 
             if let status {
                 Text(status)
@@ -118,6 +120,7 @@ struct ICD10ReferenceView: View {
             }
             List {
                 ForEach(hits, id: \.code.code) { hit in
+                    let isSelected = selectedCode == hit.code.code
                     Button {
                         selectedCode = hit.code.code
                     } label: {
@@ -139,13 +142,24 @@ struct ICD10ReferenceView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(selectedCode == hit.code.code ? DeskTheme.selectedFill : Color.clear)
+                    // Rounded glass highlight for the selected result.
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                            .fill(isSelected ? DeskTheme.selectedFill : Color.clear)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                                    .strokeBorder(isSelected ? DeskTheme.accent.opacity(0.5) : Color.clear)
+                            )
+                            .padding(.vertical, 2)
+                    )
+                    .listRowSeparator(.hidden)
                 }
             }
-            .listStyle(.inset)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
     }
@@ -200,6 +214,10 @@ struct ICD10ReferenceView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
                             .background(DeskTheme.raisedFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                                    .strokeBorder(DeskTheme.cardStroke)
+                            )
                         }
                     }
 
@@ -215,10 +233,30 @@ struct ICD10ReferenceView: View {
                         Divider()
                         Text("More specific child codes").font(.headline)
                         ForEach(detail.children, id: \.code) { child in
-                            Button("\(child.code) — \(child.longDescription)") {
+                            Button {
                                 selectedCode = child.code
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(child.code)
+                                        .font(.callout.weight(.semibold))
+                                        .foregroundStyle(DeskTheme.codeText)
+                                    Text(child.longDescription)
+                                        .font(.callout)
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 12)
+                                .background(DeskTheme.cardFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel("\(child.code) — \(child.longDescription)")
                         }
                     }
                 }

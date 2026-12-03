@@ -148,7 +148,14 @@ struct ExpressionLabView: View {
         } label: {
             VStack(spacing: 8) {
                 // Smaller copy of the live face so the whole library fits.
-                CharacterView(state: entry.state, tint: tint, voiceLevel: entry.state == .listening ? 0.3 : 0) {}
+                // The fringe holds still here so only the stage face animates
+                // (13 animating faces at once used a lot of CPU).
+                CharacterView(
+                    state: entry.state,
+                    tint: tint,
+                    voiceLevel: entry.state == .listening ? 0.3 : 0,
+                    livelyFringe: false
+                ) {}
                     .scaleEffect(0.55)
                     .frame(width: 170, height: 95)
                     .allowsHitTesting(false)

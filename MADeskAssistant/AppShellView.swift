@@ -6,10 +6,20 @@ struct AppShellView: View {
     @State private var assistant = AssistantViewModel()
     @State private var localAI = LocalAIService()
 
+    /// Figma guide: the sidebar stays tucked away until opened, so Home can
+    /// keep the eyes centered. The toolbar button still opens it.
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// Tools that live in the top toolbar (Figma: Local AI, Dictation,
+    /// Face Lab, Settings). Daily-work sections live in the Home dock instead.
+    private let toolbarSections: [AppSection] = [.localAI, .dictation, .plants, .settings]
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(AppSection.allCases, selection: $selectedSection) { section in
                 Label(section.title, systemImage: section.systemImage)
                     .tag(section)
@@ -20,6 +30,7 @@ struct AppShellView: View {
             .background(DeskBackground())
         } detail: {
             detailView
+                .toolbar { shellToolbar }
         }
         .tint(DeskTheme.accent)
         .preferredColorScheme(.dark)
@@ -35,12 +46,63 @@ struct AppShellView: View {
 
     }
 
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var shellToolbar: some ToolbarContent {
+        if (selectedSection ?? .home) != .home {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    selectedSection = .home
+                } label: {
+                    Label("Home", systemImage: "house.fill")
+                }
+                .help("Back to Home")
+            }
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            #if os(iOS)
+            if horizontalSizeClass == .compact {
+                // Narrow iPad windows: tools fold into one menu.
+                Menu {
+                    toolButtons
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+            } else {
+                toolButtons
+            }
+            #else
+            toolButtons
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var toolButtons: some View {
+        ForEach(toolbarSections) { section in
+            Button {
+                selectedSection = section
+            } label: {
+                Label(section.title, systemImage: section.systemImage)
+                    .labelStyle(.titleAndIcon)
+            }
+            .help(section.title)
+        }
+    }
+
+    // MARK: Detail
+
     @ViewBuilder
     private var detailView: some View {
         switch selectedSection ?? .home {
         case .home:
             // Home already draws its own background and styling.
-            ContentView(assistant: assistant, ai: localAI)
+            // The dock buttons on Home open sections through this closure.
+            ContentView(assistant: assistant, ai: localAI, onOpen: { section in
+                selectedSection = section
+            })
 
         default:
             themedSectionView
@@ -126,4 +188,3 @@ struct PlaceholderScreen: View {
 #Preview {
     AppShellView()
 }
-

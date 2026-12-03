@@ -50,38 +50,66 @@ struct TasksView: View {
         )
     }
 
+    // MARK: Add bar (Figma: glass input capsule with the action inside)
+
+    private var canAddTask: Bool {
+        !newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var addTaskBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
+            Image(systemName: "plus.circle")
+                .font(.system(size: 18))
+                .foregroundStyle(DeskTheme.accent)
+                .accessibilityHidden(true)
+
             TextField("Add a new task", text: $newTaskTitle)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(.system(size: 16))
                 .onSubmit { addTask() }
 
             Button {
                 addTask()
             } label: {
                 Label("Add Task", systemImage: "plus")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(canAddTask ? Color.black.opacity(0.8) : .white.opacity(0.45))
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(canAddTask ? DeskTheme.accent : DeskTheme.raisedFill, in: Capsule())
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .buttonStyle(.plain)
+            .disabled(!canAddTask)
         }
-        .deskCard(padding: 14)
+        .padding(.leading, 16)
+        .padding(.trailing, 7)
+        .frame(height: 46)
+        .background(DeskTheme.cardFill, in: Capsule())
+        .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
     }
 
+    // MARK: Selection controls (glass capsule buttons)
+
     private var taskSelectionControls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button(isSelectingTasks ? "Done Selecting" : "Select Multiple") {
                 isSelectingTasks.toggle()
                 if !isSelectingTasks { selectedTaskIDs.removeAll() }
             }
+            .buttonStyle(DeskCapsuleButtonStyle())
             .disabled(assistant.tasks.isEmpty)
 
             if isSelectingTasks {
                 Button("Select All") {
                     selectedTaskIDs = Set(assistant.tasks.map(\.id))
                 }
+                .buttonStyle(DeskCapsuleButtonStyle())
+
                 Button("Delete Selected (\(selectedTaskIDs.count))", role: .destructive) {
                     requestTaskDeletion(selectedTaskIDs)
                 }
+                .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
                 .disabled(selectedTaskIDs.isEmpty)
             }
 
@@ -89,44 +117,78 @@ struct TasksView: View {
         }
     }
 
+    // MARK: List (glass rows on a clear list, so swipe and context menus keep working)
+
     private var taskList: some View {
+        // Section titles are drawn as ordinary clear rows (not List section
+        // headers), so macOS does not paint a gray band behind them.
         List {
-            Section("To Do") {
-                if incompleteTasks.isEmpty {
-                    Text("No unfinished tasks. Nice work.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(incompleteTasks) { task in
-                        taskRow(task)
-                    }
+            sectionHeader("To Do", count: incompleteTasks.count)
+            if incompleteTasks.isEmpty {
+                emptyRow("No unfinished tasks. Nice work.")
+            } else {
+                ForEach(incompleteTasks) { task in
+                    taskRow(task)
                 }
             }
 
-            Section("Completed") {
-                if completedTasks.isEmpty {
-                    Text("Completed tasks will appear here.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(completedTasks) { task in
-                        taskRow(task)
-                    }
+            // Completed only appears once something is completed.
+            if !completedTasks.isEmpty {
+                sectionHeader("Completed", count: completedTasks.count)
+                    .padding(.top, 10)
+                ForEach(completedTasks) { task in
+                    taskRow(task)
                 }
             }
         }
-        .listStyle(.inset)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .deskCard(padding: 6)
+        .environment(\.defaultMinListRowHeight, 44)
+    }
+
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Text("\(count)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(DeskTheme.accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(DeskTheme.selectedFill, in: Capsule())
+            Spacer()
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 0))
+    }
+
+    private func emptyRow(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .background(DeskTheme.cardFill.opacity(0.6), in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
     }
 
     private func taskRow(_ task: DeskTask) -> some View {
-        HStack(spacing: 12) {
+        let isSelected = selectedTaskIDs.contains(task.id)
+        let shape = RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+
+        return HStack(spacing: 12) {
             if isSelectingTasks {
                 Button {
                     toggleSelection(for: task.id)
                 } label: {
-                    Image(systemName: selectedTaskIDs.contains(task.id)
-                          ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selectedTaskIDs.contains(task.id) ? DeskTheme.accent : .secondary)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(isSelected ? DeskTheme.accent : .secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Select \(task.title) for deletion")
@@ -140,8 +202,12 @@ struct TasksView: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(task.isComplete ? .green : .secondary)
+                    // While selecting, only the selection circle is shown.
+                    if !isSelectingTasks {
+                        Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(task.isComplete ? .green : DeskTheme.accent.opacity(0.8))
+                    }
                     Text(task.title)
                         .strikethrough(task.isComplete)
                         .foregroundStyle(task.isComplete ? .secondary : .primary)
@@ -155,10 +221,18 @@ struct TasksView: View {
                     requestTaskDeletion([task.id])
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Delete", role: .destructive) {
-                    requestTaskDeletion([task.id])
-                }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .background(isSelected ? DeskTheme.selectedFill : DeskTheme.cardFill, in: shape)
+        .overlay(shape.strokeBorder(isSelected ? DeskTheme.accent.opacity(0.6) : DeskTheme.cardStroke))
+        .opacity(task.isComplete ? 0.75 : 1)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", role: .destructive) {
+                requestTaskDeletion([task.id])
             }
         }
     }

@@ -12,6 +12,7 @@ struct DictationTestView: View {
     @State private var startTask: Task<Void, Never>?
     @State private var summaryTask: Task<Void, Never>?
     @State private var summaryRequestID = UUID()
+    @State private var showListeningHelp = false
     @AppStorage("desk.voice.resumeInWorkshop.v1") private var resumeListening = false
     let profileName: String
 
@@ -28,27 +29,54 @@ struct DictationTestView: View {
                     systemImage: "waveform"
                 )
                 DeskNotice("Fictional data only. Draft workspace: no case saving, chart submission, or external AI service. Listening starts manually, or on entering this screen if you explicitly enable automatic resume. Previously granted system permissions are reused.", systemImage: "info.circle.fill")
+
                 GroupBox("Microphone — local English recognition") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
                             Button("Enable Hey Computer") { startVoice(armed: true) }
+                                .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                                 .disabled(locked)
                             Button("Dictate Now") { startVoice(armed: false) }
+                                .buttonStyle(DeskCapsuleButtonStyle())
                                 .disabled(locked)
                             Button("Stop Microphone") { stopVoice() }
+                                .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
                                 .disabled(!capturing)
                         }
-                        Toggle("Resume Hey Computer listening when this screen opens", isOn: $resumeListening)
-                        Text("Off by default. Applies only to this workshop, not the Home screen or a closed app. Automatic resume never opens a permission prompt; grant access using a listening button first.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(voice.status).textSelection(.enabled)
-                        ProgressView(value: voice.inputLevel, total: 1)
-                            .help("Approximate input sound level; not proof of speech recognition.")
-                        HStack {
-                            Text("Completed dictation chunks: \(voice.completedChunks)")
-                            Button("Finish Turn Now") { voice.finishCurrentTurn() }
-                                .disabled(!capturing || voice.isStarting || voice.isFinalizing)
+
+                        // Live status and input level.
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(capturing ? DeskTheme.accent : Color.white.opacity(0.3))
+                                    .frame(width: 9, height: 9)
+                                Text(voice.status)
+                                    .font(.callout)
+                                    .textSelection(.enabled)
+                            }
+                            ProgressView(value: voice.inputLevel, total: 1)
+                                .tint(DeskTheme.accent)
+                                .help("Approximate input sound level; not proof of speech recognition.")
+                            HStack {
+                                Text("Completed dictation chunks: \(voice.completedChunks)")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Finish Turn Now") { voice.finishCurrentTurn() }
+                                    .buttonStyle(DeskCapsuleButtonStyle())
+                                    .disabled(!capturing || voice.isStarting || voice.isFinalizing)
+                            }
+                            if !voice.heard.isEmpty {
+                                Text("Recognizer: \(voice.heard)").font(.caption).textSelection(.enabled)
+                            }
                         }
+                        .padding(12)
+                        .background(DeskTheme.cardFill, in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous).strokeBorder(DeskTheme.cardStroke))
+
+                        Toggle("Resume Hey Computer listening when this screen opens", isOn: $resumeListening)
+                            .tint(DeskTheme.accent)
+
                         DisclosureGroup("Pause detection settings") {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Command pause: \(voice.commandPause, specifier: "%.1f") seconds")
@@ -61,20 +89,32 @@ struct DictationTestView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }.padding(.top, 8)
                         }
-                        Text("Say a command, then pause: ‘hey computer start dictation’, ‘hey computer stop dictation’, ‘hey computer summarize my notes’, ‘hey computer add more’, or ‘hey computer stop listening’. Silence finalizes a turn; it does not switch off wake listening or automatically summarize notes. Wait for finalization to finish before speaking again.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if !voice.heard.isEmpty {
-                            Text("Recognizer: \(voice.heard)").font(.caption).textSelection(.enabled)
+
+                        // The longer explanations, folded away by default.
+                        DisclosureGroup("How listening works", isExpanded: $showListeningHelp) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Automatic resume is off by default. It applies only to this workshop, not the Home screen or a closed app. Automatic resume never opens a permission prompt; grant access using a listening button first.")
+                                Text("Say a command, then pause: ‘hey computer start dictation’, ‘hey computer stop dictation’, ‘hey computer summarize my notes’, ‘hey computer add more’, or ‘hey computer stop listening’. Silence finalizes a turn; it does not switch off wake listening or automatically summarize notes. Wait for finalization to finish before speaking again.")
+                                Text("Listening works only while this screen is open and the Mac/app are running. This is a speech-recognition wake-phrase prototype, not a dedicated low-power wake-word engine or a system-wide assistant.")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+
                 GroupBox("Existing WhisperKit audio-file test") {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
+                        HStack(spacing: 10) {
                             Button("Prepare English Test Model") {
                                 Task { await dictation.prepare() }
-                            }.disabled(locked || dictation.isReady)
+                            }
+                            .buttonStyle(DeskCapsuleButtonStyle())
+                            .disabled(locked || dictation.isReady)
                             Button("Choose Audio File") { showImporter = true }
+                                .buttonStyle(DeskCapsuleButtonStyle())
                                 .disabled(locked || !dictation.isReady || soap.isBusy)
                             if dictation.isBusy { ProgressView().controlSize(.small) }
                         }
@@ -84,6 +124,7 @@ struct DictationTestView: View {
                         if let importError { Text(importError).foregroundStyle(.red) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+
                 Text("Source draft — review transcription before summarizing").font(.headline)
                 TextEditor(text: $dictation.transcript)
                     .scrollContentBackground(.hidden)
@@ -94,12 +135,15 @@ struct DictationTestView: View {
                     .disabled(locked)
                 Text("Editing is locked while listening so partial recognition cannot overwrite your typing. Stop the microphone before correcting text.")
                     .font(.caption).foregroundStyle(.secondary)
-                HStack {
+                HStack(spacing: 10) {
                     Button("Generate SOAP Preview") { summarize() }
+                        .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                         .disabled(locked || soap.isBusy || dictation.transcript.isEmpty)
                     Button("Cancel Summary / Keep Source") { invalidateSummary() }
+                        .buttonStyle(DeskCapsuleButtonStyle())
                         .disabled(!soap.isBusy)
                     Button("Discard Workspace") { discard() }
+                        .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
                         .disabled(dictation.isBusy)
                     if soap.isBusy { ProgressView().controlSize(.small) }
                 }
@@ -118,8 +162,6 @@ struct DictationTestView: View {
                 Text("Recomputed from the source whenever text changes. This is not your saved case ROS. Manual changes here last only until the source changes. Simple phrase/negation rules can miss context; review every selection. No unmentioned systems are set to normal.")
                     .font(.caption).foregroundStyle(.secondary)
                 PracticeTemplateEditor(title: "Review of systems — temporary", kind: .ros, stored: $rosDraft)
-                Text("Listening works only while this screen is open and the Mac/app are running. This is a speech-recognition wake-phrase prototype, not a dedicated low-power wake-word engine or a system-wide assistant.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .deskColumn(maxWidth: 900)
         }
