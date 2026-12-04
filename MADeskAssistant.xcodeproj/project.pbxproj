@@ -14,7 +14,7 @@
 		DB5B5EED308FB686008967EE /* notes.md in Resources */ = {isa = PBXBuildFile; fileRef = DB5B5EEC308FB680008967EE /* notes.md */; };
 		DB9DAFE630B5642D007F23FE /* README_Dictation_Workshop.md in Resources */ = {isa = PBXBuildFile; fileRef = DB9DAFE530B5642D007F23FE /* README_Dictation_Workshop.md */; };
 		DBD0095A30B568C000747F66 /* README_Voice_Pauses.md in Resources */ = {isa = PBXBuildFile; fileRef = DBD0095930B568C000747F66 /* README_Voice_Pauses.md */; };
-		DBE0541730C2763F00CFC8E2 /* soap-rubric-spec.md in Resources */ = {isa = PBXBuildFile; fileRef = DBE0541630C2763F00CFC8E2 /* soap-rubric-spec.md */; };
+		DBE0542130C27B1300CFC8E2 /* soap-rubric-spec.md in Resources */ = {isa = PBXBuildFile; fileRef = DBE0542030C27B1300CFC8E2 /* soap-rubric-spec.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,7 +26,7 @@
 		DBD0095930B568C000747F66 /* README_Voice_Pauses.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README_Voice_Pauses.md; sourceTree = "<group>"; };
 		DBD0096130B56B4A00747F66 /* README_Home_Voice.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README_Home_Voice.md; sourceTree = "<group>"; };
 		DBD0096730B56C4300747F66 /* README_Home_Voice.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README_Home_Voice.md; sourceTree = "<group>"; };
-		DBE0541630C2763F00CFC8E2 /* soap-rubric-spec.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "soap-rubric-spec.md"; sourceTree = "<group>"; };
+		DBE0542030C27B1300CFC8E2 /* soap-rubric-spec.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "soap-rubric-spec.md"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -54,9 +54,9 @@
 			isa = PBXGroup;
 			children = (
 				DBD0096730B56C4300747F66 /* README_Home_Voice.md */,
+				DBE0542030C27B1300CFC8E2 /* soap-rubric-spec.md */,
 				DB275B3B306E2F8600CA78AB /* MA_Desk_Fictional_Case_Tester_Script.md */,
 				DBD0096130B56B4A00747F66 /* README_Home_Voice.md */,
-				DBE0541630C2763F00CFC8E2 /* soap-rubric-spec.md */,
 				DB9DAFE530B5642D007F23FE /* README_Dictation_Workshop.md */,
 				DBD0095930B568C000747F66 /* README_Voice_Pauses.md */,
 				DB5B5EEC308FB680008967EE /* notes.md */,
@@ -145,7 +145,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DB5B5EED308FB686008967EE /* notes.md in Resources */,
-				DBE0541730C2763F00CFC8E2 /* soap-rubric-spec.md in Resources */,
+				DBE0542130C27B1300CFC8E2 /* soap-rubric-spec.md in Resources */,
 				DB07236C306CCCB000206846 /* CREDITS.md in Resources */,
 				DB275B3C306E2F8600CA78AB /* MA_Desk_Fictional_Case_Tester_Script.md in Resources */,
 				DB9DAFE630B5642D007F23FE /* README_Dictation_Workshop.md in Resources */,

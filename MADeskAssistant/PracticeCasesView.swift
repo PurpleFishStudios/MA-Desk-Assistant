@@ -141,6 +141,19 @@ struct PracticeCasesView: View {
     @State private var pendingDeletionIDs = Set<PersistentIdentifier>()
     @State private var showDeleteConfirmation = false
     @State private var errorMessage: String?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// iPhone (compact width): the list fills the screen and a case opens
+    /// full-screen with a "‹ Cases" link. iPad and Mac keep both side by side.
+    private var usesSinglePane: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     private var normalizedProfileID: String {
         activeProfileID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -188,220 +201,39 @@ struct PracticeCasesView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Practice Cases")
-                            .font(.title2.weight(.bold))
-                            .fontDesign(.rounded)
-                        Text("Profile: \(activeProfileName)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        Group {
+            if usesSinglePane {
+                if let item = selectedCase {
+                    caseEditor(for: item) {
+                        selectedCaseID = nil
                     }
-
-                    Spacer()
-
-                    Button {
-                        addCase()
-                    } label: {
-                        Label("New", systemImage: "plus")
-                    }
-                    .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
-                    .help("New fictional case")
+                } else {
+                    casesList
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+            } else {
+                HStack(spacing: 0) {
+                    casesList
+                        .frame(minWidth: 230, idealWidth: 280, maxWidth: 320)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .background(DeskTheme.cardFill.opacity(0.5))
 
-                TextField("Search fake ID or note text", text: $searchText)
-                    .textFieldStyle(DeskGlassTextFieldStyle())
+                    Divider()
 
-                if !cases.isEmpty {
-                    HStack {
-                        Button(isSelecting ? "Done Selecting" : "Select Multiple") {
-                            isSelecting.toggle()
-
-                            if !isSelecting {
-                                selectedForDeletion.removeAll()
-                            }
-                        }
-
-                        if isSelecting {
-                            Spacer()
-
-                            Button("Select All Shown") {
-                                selectedForDeletion.formUnion(
-                                    filteredCases.map(\.persistentModelID)
-                                )
-                            }
-                        }
-                    }
-
-                    if isSelecting {
-                        HStack {
-                            Button(
-                                "Delete Selected (\(selectedForDeletion.count))",
-                                role: .destructive
-                            ) {
-                                requestDeletion(selectedForDeletion)
-                            }
-                            .disabled(selectedForDeletion.isEmpty)
-
-                            Spacer()
-
-                            Button("Clear Selection") {
-                                selectedForDeletion.removeAll()
-                            }
-                            .disabled(selectedForDeletion.isEmpty)
-                        }
-                    }
-                }
-
-                List {
-                    ForEach(filteredCases) { item in
-                        HStack(spacing: 10) {
-                            if isSelecting {
-                                Button {
-                                    toggleSelection(item.persistentModelID)
-                                } label: {
-                                    Image(
-                                        systemName: selectedForDeletion.contains(
-                                            item.persistentModelID
-                                        )
-                                        ? "checkmark.circle.fill"
-                                        : "circle"
-                                    )
-                                    .foregroundStyle(
-                                        selectedForDeletion.contains(
-                                            item.persistentModelID
-                                        )
-                                        ? DeskTheme.accent
-                                        : .secondary
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(
-                                    "Select \(item.title) for deletion"
-                                )
-                            }
-
-                            Button {
-                                if isSelecting {
-                                    toggleSelection(item.persistentModelID)
-                                } else {
-                                    selectedCaseID = item.persistentModelID
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(
-                                        item.title.isEmpty
-                                        ? "Untitled case"
-                                        : item.title
-                                    )
-                                    .font(.headline)
-                                    .lineLimit(2)
-
-                                    Text(
-                                        item.identifier.isEmpty
-                                        ? "No fake ID"
-                                        : item.identifier
-                                    )
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(DeskTheme.codeText)
-
-                                    Text(item.updatedAt, style: .date)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 4)
-                                .frame(
-                                    maxWidth: .infinity,
-                                    alignment: .leading
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .listRowBackground(
-                            caseRowBackground(
-                                selected: item.persistentModelID == selectedCaseID
+                    if let item = selectedCase {
+                        caseEditor(for: item, onClose: nil)
+                    } else {
+                        ContentUnavailableView(
+                            "No Case Selected",
+                            systemImage: "note.text",
+                            description: Text(
+                                "Choose a fictional case or create one with +."
                             )
                         )
-                        .contextMenu {
-                            Button(
-                                "Delete Fictional Case",
-                                role: .destructive
-                            ) {
-                                requestDeletion([item.persistentModelID])
-                            }
-                        }
-                        .swipeActions(
-                            edge: .trailing,
-                            allowsFullSwipe: false
-                        ) {
-                            Button("Delete", role: .destructive) {
-                                requestDeletion([item.persistentModelID])
-                            }
-                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            .red.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
-                }
-                if profileCases.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(activeProfileName) has no fictional cases yet.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Button("Create Fictional Case") {
-                            addCase()
-                        }
-                        .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
-                    }
-                }
-                Text(
-                    "Fictional cases only. No real patient identifiers or notes."
-                )
-                .font(.caption)
-                .foregroundStyle(DeskTheme.warning)
-            }
-            .padding(16)
-            .frame(minWidth: 230, idealWidth: 280, maxWidth: 320)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(DeskTheme.cardFill.opacity(0.5))
-
-            Divider()
-
-            if let item = selectedCase {
-                PracticeCaseEditor(
-                    item: item,
-                    onSave: { draft in
-                        saveCase(item, draft: draft)
-                    },
-                    onDelete: {
-                        requestDeletion([item.persistentModelID])
-                    }
-                )
-                .id(item.persistentModelID)
-            } else {
-                ContentUnavailableView(
-                    "No Case Selected",
-                    systemImage: "note.text",
-                    description: Text(
-                        "Choose a fictional case or create one with +."
-                    )
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .confirmationDialog(
@@ -439,11 +271,238 @@ struct PracticeCasesView: View {
         }
     }
 
+    private func caseEditor(
+        for item: PracticeCase,
+        onClose: (() -> Void)?
+    ) -> some View {
+        PracticeCaseEditor(
+            item: item,
+            onSave: { draft in
+                saveCase(item, draft: draft)
+            },
+            onDelete: {
+                requestDeletion([item.persistentModelID])
+            },
+            onClose: onClose
+        )
+        .id(item.persistentModelID)
+    }
+
+    /// Header, search, selection controls, and the case list. Shown as the
+    /// left column on iPad and Mac, and as the whole screen on iPhone.
+    private var casesList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Practice Cases")
+                        .font(usesSinglePane ? .largeTitle.weight(.bold) : .title2.weight(.bold))
+                        .fontDesign(.rounded)
+                    Text("Profile: \(activeProfileName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button {
+                    addCase()
+                } label: {
+                    Label("New", systemImage: "plus")
+                }
+                .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
+                .help("New fictional case")
+            }
+
+            TextField("Search fake ID or note text", text: $searchText)
+                .textFieldStyle(DeskGlassTextFieldStyle())
+
+            if !cases.isEmpty {
+                HStack {
+                    Button(isSelecting ? "Done Selecting" : "Select Multiple") {
+                        isSelecting.toggle()
+
+                        if !isSelecting {
+                            selectedForDeletion.removeAll()
+                        }
+                    }
+
+                    if isSelecting {
+                        Spacer()
+
+                        Button("Select All Shown") {
+                            selectedForDeletion.formUnion(
+                                filteredCases.map(\.persistentModelID)
+                            )
+                        }
+                    }
+                }
+
+                if isSelecting {
+                    HStack {
+                        Button(
+                            "Delete Selected (\(selectedForDeletion.count))",
+                            role: .destructive
+                        ) {
+                            requestDeletion(selectedForDeletion)
+                        }
+                        .disabled(selectedForDeletion.isEmpty)
+
+                        Spacer()
+
+                        Button("Clear Selection") {
+                            selectedForDeletion.removeAll()
+                        }
+                        .disabled(selectedForDeletion.isEmpty)
+                    }
+                }
+            }
+
+            List {
+                ForEach(filteredCases) { item in
+                    HStack(spacing: 10) {
+                        if isSelecting {
+                            Button {
+                                toggleSelection(item.persistentModelID)
+                            } label: {
+                                Image(
+                                    systemName: selectedForDeletion.contains(
+                                        item.persistentModelID
+                                    )
+                                    ? "checkmark.circle.fill"
+                                    : "circle"
+                                )
+                                .foregroundStyle(
+                                    selectedForDeletion.contains(
+                                        item.persistentModelID
+                                    )
+                                    ? DeskTheme.accent
+                                    : .secondary
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(
+                                "Select \(item.title) for deletion"
+                            )
+                        }
+
+                        Button {
+                            if isSelecting {
+                                toggleSelection(item.persistentModelID)
+                            } else {
+                                selectedCaseID = item.persistentModelID
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(
+                                    item.title.isEmpty
+                                    ? "Untitled case"
+                                    : item.title
+                                )
+                                .font(.headline)
+                                .lineLimit(2)
+
+                                Text(
+                                    item.identifier.isEmpty
+                                    ? "No fake ID"
+                                    : item.identifier
+                                )
+                                .font(.caption.monospaced())
+                                .foregroundStyle(DeskTheme.codeText)
+
+                                Text(item.updatedAt, style: .date)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, usesSinglePane ? 10 : 6)
+                            .padding(.horizontal, usesSinglePane ? 12 : 4)
+                            .frame(
+                                maxWidth: .infinity,
+                                alignment: .leading
+                            )
+                            // iPhone: a chevron shows the row opens a full-screen case.
+                            .overlay(alignment: .trailing) {
+                                if usesSinglePane && !isSelecting {
+                                    Image(systemName: "chevron.right")
+                                        .font(.callout.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.trailing, 12)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listRowBackground(
+                        caseRowBackground(
+                            selected: item.persistentModelID == selectedCaseID
+                        )
+                    )
+                    .listRowSeparator(usesSinglePane ? .hidden : .automatic)
+                    .contextMenu {
+                        Button(
+                            "Delete Fictional Case",
+                            role: .destructive
+                        ) {
+                            requestDeletion([item.persistentModelID])
+                        }
+                    }
+                    .swipeActions(
+                        edge: .trailing,
+                        allowsFullSwipe: false
+                    ) {
+                        Button("Delete", role: .destructive) {
+                            requestDeletion([item.persistentModelID])
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        .red.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+            }
+            if profileCases.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(activeProfileName) has no fictional cases yet.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button("Create Fictional Case") {
+                        addCase()
+                    }
+                    .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
+                }
+            }
+            Text(
+                "Fictional cases only. No real patient identifiers or notes."
+            )
+            .font(.caption)
+            .foregroundStyle(DeskTheme.warning)
+        }
+        .padding(16)
+    }
+
     private func caseRowBackground(selected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
-            .fill(selected ? DeskTheme.selectedFill : Color.clear)
+        let shape = RoundedRectangle(
+            cornerRadius: usesSinglePane ? DeskTheme.cardRadius : DeskTheme.innerRadius,
+            style: .continuous
+        )
+        // iPhone rows are glass cards (Figma); iPad and Mac keep the
+        // highlight-only style in the narrow left column.
+        return shape
+            .fill(selected ? DeskTheme.selectedFill : (usesSinglePane ? DeskTheme.cardFill : Color.clear))
+            .overlay(shape.strokeBorder(usesSinglePane ? DeskTheme.cardStroke : Color.clear))
             .padding(.horizontal, 2)
-            .padding(.vertical, 1)
+            .padding(.vertical, usesSinglePane ? 4 : 1)
     }
 
     private func addCase() {
@@ -545,6 +604,14 @@ private struct PracticeCaseEditor: View {
     let item: PracticeCase
     let onSave: (PracticeCaseDraft) -> Bool
     let onDelete: () -> Void
+    /// iPhone only: returns to the case list. nil on iPad and Mac, where the
+    /// list stays visible beside the editor.
+    let onClose: (() -> Void)?
+
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    @State private var showLeaveConfirmation = false
 
     @State private var draft: PracticeCaseDraft
     @State private var savedDraft: PracticeCaseDraft
@@ -568,11 +635,13 @@ private struct PracticeCaseEditor: View {
     init(
         item: PracticeCase,
         onSave: @escaping (PracticeCaseDraft) -> Bool,
-        onDelete: @escaping () -> Void
+        onDelete: @escaping () -> Void,
+        onClose: (() -> Void)? = nil
     ) {
         self.item = item
         self.onSave = onSave
         self.onDelete = onDelete
+        self.onClose = onClose
 
         let initialDraft = PracticeCaseDraft(item)
         _draft = State(initialValue: initialDraft)
@@ -581,6 +650,24 @@ private struct PracticeCaseEditor: View {
 
     private var hasUnsavedChanges: Bool {
         draft != savedDraft
+    }
+
+    private var isCompact: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
+
+    /// "‹ Cases" on iPhone. Asks first when there are unsaved edits, so
+    /// leaving the case never drops work silently.
+    private func requestClose() {
+        if hasUnsavedChanges {
+            showLeaveConfirmation = true
+        } else {
+            onClose?()
+        }
     }
 
     var body: some View {
@@ -730,6 +817,27 @@ private struct PracticeCaseEditor: View {
             Text(assistantAnswer)
         }
         .confirmationDialog(
+            "Save your edits before leaving?",
+            isPresented: $showLeaveConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Save Draft and Close") {
+                if onSave(draft) {
+                    savedDraft = draft
+                    onClose?()
+                }
+            }
+
+            Button("Discard Edits and Close", role: .destructive) {
+                draft = savedDraft
+                onClose?()
+            }
+
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text("This fictional case has unsaved changes.")
+        }
+        .confirmationDialog(
             "Discard unsaved edits?",
             isPresented: $showDiscardConfirmation,
             titleVisibility: .visible
@@ -816,24 +924,48 @@ private struct PracticeCaseEditor: View {
 
     private var editorHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(draft.title.isEmpty ? "Untitled case" : draft.title)
-                        .font(.largeTitle.weight(.bold))
-                        .fontDesign(.rounded)
-                        .lineLimit(2)
-
-                    Text("Fictional encounter • \(draft.identifier.isEmpty ? "No fake ID" : draft.identifier)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            if onClose != nil {
+                Button {
+                    requestClose()
+                } label: {
+                    Label("Cases", systemImage: "chevron.left")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(DeskTheme.accent)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to cases")
+            }
 
-                Spacer(minLength: 12)
+            if isCompact {
+                // iPhone: title on its own lines, status pill underneath.
+                VStack(alignment: .leading, spacing: 6) {
+                    editorTitle
+                    saveStatusPill
+                }
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    editorTitle
 
-                saveStatusPill
+                    Spacer(minLength: 12)
+
+                    saveStatusPill
+                }
             }
 
             DeskNotice("Do not enter real patient names, MRNs, dates of birth, or clinical notes.")
+        }
+    }
+
+    private var editorTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(draft.title.isEmpty ? "Untitled case" : draft.title)
+                .font(isCompact ? .title.weight(.bold) : .largeTitle.weight(.bold))
+                .fontDesign(.rounded)
+                .lineLimit(2)
+
+            Text("Fictional encounter • \(draft.identifier.isEmpty ? "No fake ID" : draft.identifier)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -859,55 +991,90 @@ private struct PracticeCaseEditor: View {
     }
 
     /// Pinned to the bottom of the editor so Save is always reachable without scrolling.
+    /// One row on iPad and Mac; two rows on iPhone so every button fits.
     private var actionBar: some View {
-        HStack(spacing: 10) {
-            Button("Save Draft") {
-                if onSave(draft) {
-                    savedDraft = draft
+        Group {
+            if isCompact {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        saveDraftButton
+                        discardButton
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        previewButton
+                        exportButton
+                        Spacer(minLength: 0)
+                        deleteButton
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    saveDraftButton
+                    discardButton
+                    Spacer(minLength: 8)
+                    previewButton
+                    exportButton
+                    deleteButton
                 }
             }
-            .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
-            .keyboardShortcut("s", modifiers: .command)
-            .disabled(!hasUnsavedChanges)
-
-            Button("Discard Changes") {
-                showDiscardConfirmation = true
-            }
-            .disabled(!hasUnsavedChanges)
-
-            Spacer(minLength: 8)
-
-            Button(
-                showPreview
-                ? "Hide Preview"
-                : "Preview Note"
-            ) {
-                showPreview.toggle()
-            }
-
-            Button("Export PDF") {
-                if hasUnsavedChanges {
-                    showingUnsavedPDFWarning = true
-                } else {
-                    preparePDFExport()
-                }
-            }
-
-            Button("Delete Note", role: .destructive) {
-                onDelete()
-            }
-            .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
         }
         .buttonStyle(DeskCapsuleButtonStyle())
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.horizontal, isCompact ? 16 : 24)
+        .padding(.vertical, isCompact ? 10 : 12)
         .frame(maxWidth: .infinity)
-        .background(DeskTheme.backgroundColors[2].opacity(0.85))
+        // Nearly opaque so the form never shows through behind the buttons.
+        .background(DeskTheme.backgroundColors[2].opacity(isCompact ? 0.97 : 0.85))
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(DeskTheme.cardStroke)
                 .frame(height: 1)
         }
+    }
+
+    private var saveDraftButton: some View {
+        Button("Save Draft") {
+            if onSave(draft) {
+                savedDraft = draft
+            }
+        }
+        .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
+        .keyboardShortcut("s", modifiers: .command)
+        .disabled(!hasUnsavedChanges)
+    }
+
+    private var discardButton: some View {
+        Button("Discard Changes") {
+            showDiscardConfirmation = true
+        }
+        .disabled(!hasUnsavedChanges)
+    }
+
+    private var previewButton: some View {
+        Button(
+            showPreview
+            ? (isCompact ? "Hide" : "Hide Preview")
+            : (isCompact ? "Preview" : "Preview Note")
+        ) {
+            showPreview.toggle()
+        }
+    }
+
+    private var exportButton: some View {
+        Button("Export PDF") {
+            if hasUnsavedChanges {
+                showingUnsavedPDFWarning = true
+            } else {
+                preparePDFExport()
+            }
+        }
+    }
+
+    private var deleteButton: some View {
+        Button("Delete Note", role: .destructive) {
+            onDelete()
+        }
+        .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
     }
 
     private var caseAssistant: some View {

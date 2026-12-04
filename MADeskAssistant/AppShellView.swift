@@ -31,6 +31,14 @@ struct AppShellView: View {
         } detail: {
             detailView
                 .toolbar { shellToolbar }
+                #if os(iOS)
+                // iPhone and iPad (Figma): floating tab bar for Cases, Tasks,
+                // ICD-10, CPT, and Ask (Home). Screens scroll and pin their
+                // bottom bars above it automatically.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DeskTabBar(selection: $selectedSection)
+                }
+                #endif
         }
         .tint(DeskTheme.accent)
         .preferredColorScheme(.dark)
@@ -54,16 +62,27 @@ struct AppShellView: View {
 
     @ToolbarContentBuilder
     private var shellToolbar: some ToolbarContent {
+        // Mac only: on iPhone and iPad the "Ask" tab in the tab bar is the
+        // way back Home, so a second Home button would be redundant.
+        #if os(macOS)
         if !isHome {
             ToolbarItem(placement: .navigation) {
                 Button {
                     selectedSection = .home
                 } label: {
-                    Label("Home", systemImage: "house.fill")
+                    // Figma: the mini eyes are the Home button.
+                    Label {
+                        Text("Home")
+                    } icon: {
+                        DeskMiniEyes(size: 12)
+                    }
+                    .labelStyle(.iconOnly)
                 }
                 .help("Back to Home")
+                .accessibilityLabel("Home")
             }
         }
+        #endif
 
         ToolbarItemGroup(placement: .primaryAction) {
             #if os(iOS)

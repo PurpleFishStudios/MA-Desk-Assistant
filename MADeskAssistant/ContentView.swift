@@ -1339,8 +1339,12 @@ struct ContentView: View {
                 }
 
                 // Pinned bottom area: dock, input bar, then folded voice settings.
+                // iPhone and iPad use the floating tab bar (DeskTabBar) for
+                // these sections, so the dock buttons are Mac-only.
                 VStack(spacing: 12) {
+                    #if os(macOS)
                     homeDock
+                    #endif
                     commandPanel
                 }
                 .padding(.horizontal, 28)
