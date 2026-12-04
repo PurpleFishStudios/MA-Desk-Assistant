@@ -7,6 +7,7 @@ import SwiftData
 final class HomeCaseConversation {
     private enum Section {
         case hpi, ros, pe, assessment, plan, reason, soap
+        case visitType, pastHistory, familyHistory, socialHistory, vitals, diagnostics
     }
 
     private(set) var currentTitle: String?
@@ -110,7 +111,12 @@ final class HomeCaseConversation {
         let section = requestedSection(query)
         let hasCaseWord = !words.isDisjoint(with: ["case", "cases", "note", "notes", "chart"])
         let hasRecallWord = !words.isDisjoint(with: ["saved", "documented", "wrote", "write", "said", "entered", "recorded"])
-        let sectionOnly = ["hpi", "ros", "pe", "assessment", "plan", "physical exam", "what is the plan", "what was the plan", "what about the plan", "and the plan", "what about the hpi"].contains(query)
+        let sectionOnly = [
+            "hpi", "ros", "pe", "assessment", "plan", "physical exam", "what is the plan", "what was the plan",
+            "what about the plan", "and the plan", "what about the hpi",
+            "pmh", "past medical history", "family history", "social history", "vitals", "vital signs",
+            "what are the vitals", "what were the vitals", "diagnostic results", "visit type"
+        ].contains(query)
         let exact = exactMatches(query, cases: available)
         let namedSection = section != nil && !exact.isEmpty
         guard hasCaseWord || hasRecallWord && section != nil || sectionOnly || namedSection else {
@@ -204,20 +210,36 @@ final class HomeCaseConversation {
         guard let section else {
             return "I've got “\(currentTitle ?? "")”. The note is unchanged. You can ask what you wrote in the HPI, or what the plan says."
         }
+        // Readable text for ROS and exam buttons, not the stored button data.
+        let ros = PracticeTemplateStore.exportText(from: item.ros)
+        let exam = PracticeTemplateStore.exportText(from: item.pe)
+        let vitals = PracticeVitalsStore.load(item.vitalsData).summary
+        let visit = PracticeVisitType(stored: item.visitType)
+        let visitText = visit == .notSet ? "" : visit.title
+
         let heading: String
         let text: String
         switch section {
         case .hpi: heading = "HPI"; text = value(item.hpi)
-        case .ros: heading = "ROS"; text = value(item.ros)
-        case .pe: heading = "Physical examination"; text = value(item.pe)
+        case .ros: heading = "ROS"; text = value(ros)
+        case .pe: heading = "Physical examination"; text = value(exam)
         case .assessment: heading = "Assessment"; text = value(item.assessment)
         case .plan: heading = "Plan"; text = value(item.plan)
         case .reason: heading = "Reason for visit"; text = value(item.reasonForVisit)
+        case .visitType: heading = "Visit type"; text = value(visitText)
+        case .pastHistory: heading = "Past medical history"; text = value(item.pastHistory)
+        case .familyHistory: heading = "Family history"; text = value(item.familyHistory)
+        case .socialHistory: heading = "Social history"; text = value(item.socialHistory)
+        case .vitals: heading = "Vital signs"; text = value(vitals)
+        case .diagnostics: heading = "Diagnostic results"; text = value(item.diagnosticResults)
         case .soap:
             heading = "Saved SOAP fields"
-            text = [("Reason for visit", item.reasonForVisit), ("HPI", item.hpi),
-                    ("ROS", item.ros), ("PE", item.pe), ("Assessment", item.assessment),
-                    ("Plan", item.plan)].map { "\($0.0):\n\(value($0.1))" }.joined(separator: "\n\n")
+            text = [("Visit type", visitText), ("Reason for visit", item.reasonForVisit), ("HPI", item.hpi),
+                    ("Past medical history", item.pastHistory), ("Family history", item.familyHistory),
+                    ("Social history", item.socialHistory), ("ROS", ros), ("Vital signs", vitals),
+                    ("PE", exam), ("Diagnostic results", item.diagnosticResults),
+                    ("Assessment", item.assessment), ("Plan", item.plan)]
+                .map { "\($0.0):\n\(value($0.1))" }.joined(separator: "\n\n")
         }
         return "Saved \(heading) for ‘\(value(item.title))’:\n\n\(text)\n\nSource: \(value(item.title)) · \(value(item.identifier)) → \(heading)\nSaved: \(item.updatedAt.formatted())\nExact saved-text recall — not an AI interpretation or a new clinical recommendation."
     }
@@ -229,6 +251,14 @@ final class HomeCaseConversation {
     private func requestedSection(_ query: String) -> Section? {
         let w = tokens(query)
         if w.contains("hpi") || query.contains("history of present illness") { return .hpi }
+        // Checked before ROS and PE so "family history" or "vital signs" are not read as another section.
+        if query.contains("visit type") { return .visitType }
+        if w.contains("pmh") || query.contains("past medical history") || query.contains("medical history")
+            || !w.isDisjoint(with: ["medications", "allergies", "immunizations"]) { return .pastHistory }
+        if query.contains("family history") || w.contains("fhx") { return .familyHistory }
+        if query.contains("social history") { return .socialHistory }
+        if !w.isDisjoint(with: ["vitals", "bmi"]) || query.contains("vital signs") || query.contains("blood pressure") { return .vitals }
+        if query.contains("diagnostic") || !w.isDisjoint(with: ["labs", "lab"]) { return .diagnostics }
         if w.contains("ros") || query.contains("review of systems") { return .ros }
         if w.contains("pe") || query.contains("physical exam") || query.contains("examination") { return .pe }
         if !w.isDisjoint(with: ["assessment", "diagnosis", "diagnoses"]) { return .assessment }
@@ -274,6 +304,9 @@ final class HomeCaseConversation {
         "case", "cases", "note", "notes", "chart", "fictional", "practice", "patient",
         "hpi", "history", "present", "illness", "ros", "review", "systems", "pe", "physical", "exam", "examination",
         "assessment", "diagnosis", "diagnoses", "plan", "treatment", "reason", "visit", "chief", "complaint",
-        "soap", "text", "summary", "summarize", "overview", "last", "latest", "recent", "one"
+        "soap", "text", "summary", "summarize", "overview", "last", "latest", "recent", "one",
+        // Section words added with the student-template fields.
+        "type", "past", "medical", "pmh", "medications", "allergies", "immunizations", "family", "fhx", "social",
+        "vital", "vitals", "signs", "blood", "pressure", "bmi", "diagnostic", "diagnostics", "results", "labs", "lab"
     ]
 }

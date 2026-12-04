@@ -177,6 +177,15 @@ enum HomePracticeNoteController {
         item.pe = fields.pe
         item.assessment = fields.assessment
         item.plan = fields.plan
+        // History stated in chat ("h/o asthma", "PMH diabetes") also goes to
+        // Past Medical History, where the student template expects it.
+        let statedHistory = narrative.history.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !statedHistory.isEmpty {
+            item.pastHistory = statedHistory
+        }
+        // Visit type is a guess from the chat wording; vitals are only values the chat stated.
+        item.visitType = narrative.visitType.rawValue
+        item.vitalsData = PracticeVitalsStore.save(narrative.vitals)
         if let stated = narrative.statedCPT {
             _ = upsertCPT(stated, on: item)
         }
@@ -209,12 +218,30 @@ enum HomePracticeNoteController {
         let cptLine = narrative.statedCPT == nil
             ? "No CPT code was chosen. The plan lists office-visit ranges to review."
             : "CPT \(narrative.statedCPT?.code ?? "") was copied from the chat into the plan as a draft, not as a final billing code."
+        let visitLine = narrative.visitType == .notSet
+            ? "Visit type: not chosen. Pick episodic, well, or chronic follow-up in Practice Cases."
+            : "Visit type: \(narrative.visitType.title), guessed from the chat. Change it in Practice Cases if it is wrong."
+        let vitalsLine: String
+        if narrative.vitals.isEmpty {
+            vitalsLine = "No vital signs were stated. Enter them under Vital Signs in Practice Cases."
+        } else {
+            let stillEmpty = narrative.vitals.missingRequired
+            vitalsLine = "Vital signs: \(narrative.vitals.summary)."
+                + (stillEmpty.isEmpty ? "" : " Still empty: \(stillEmpty.joined(separator: ", ")).")
+        }
+        let historyLine = statedHistory.isEmpty
+            ? "No past history was stated. Add it under Past Medical History in Practice Cases."
+            : "Past Medical History: “\(statedHistory)”, copied from the chat. Add medications, allergies, surgeries, and immunizations there."
         return """
         Saved a fictional practice note for \(profileName).
 
         Case: \(item.title)
         Identifier: \(item.identifier)
         It is in Practice Cases for this profile. Edit it there, or keep editing it here. Export or submit it only after you review every line.
+
+        \(visitLine)
+        \(vitalsLine)
+        \(historyLine)
 
         ROS and physical exam buttons were preselected only for symptoms named in the chat. Open Practice Cases and click any other findings. The PDF lists the selected buttons, separated by semicolons.
         • “Remove cough from ROS”

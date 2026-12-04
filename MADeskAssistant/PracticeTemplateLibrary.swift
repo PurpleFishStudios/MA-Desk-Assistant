@@ -110,6 +110,11 @@ enum PracticeTemplateLibrary {
         item("ros.psych.depression", .ros, "Psychiatric", "Depression", ["depression"], false),
         item("ros.psych.anxiety", .ros, "Psychiatric", "Anxiety", ["anxiety"], false),
         item("ros.psych.sleep", .ros, "Psychiatric", "Sleep disturbance", ["insomnia"], false),
+        // Endocrine: added from the student SOAP template (14 ROS systems).
+        item("ros.endo.heat_intolerance", .ros, "Endocrine", "Heat intolerance", ["heat intolerance"], false),
+        item("ros.endo.cold_intolerance", .ros, "Endocrine", "Cold intolerance", ["cold intolerance"], false),
+        item("ros.endo.thirst", .ros, "Endocrine", "Excessive thirst", ["excessive thirst", "polydipsia"], false),
+        item("ros.endo.urination", .ros, "Endocrine", "Excessive urination", ["excessive urination", "polyuria"], false),
         item("ros.heme.bruising", .ros, "Hematologic/Lymphatic", "Easy bruising", ["bruising"], false),
         item("ros.heme.glands", .ros, "Hematologic/Lymphatic", "Swollen glands", ["swollen glands"], false),
         item("ros.allergy.sneezing", .ros, "Allergic/Immunologic", "Sneezing", ["sneezing"], false),
@@ -141,9 +146,34 @@ enum PracticeTemplateLibrary {
         item("pe.cv.rrr", .pe, "Cardiovascular", "Regular rate and rhythm", ["regular rate", "rrr"], true),
         item("pe.cv.murmur", .pe, "Cardiovascular", "Murmur", ["murmur"], false),
         item("pe.cv.tachycardia", .pe, "Cardiovascular", "Tachycardia", ["tachycardia"], false),
+        // Vascular: added from the student SOAP template.
+        item("pe.vascular.pulses", .pe, "Vascular", "Peripheral pulses 2+ and equal", ["pulses 2+", "2+ pulses", "pulses intact"], true),
+        item("pe.vascular.cap_refill", .pe, "Vascular", "Capillary refill under 2 seconds", ["brisk capillary refill", "capillary refill under 2", "capillary refill less than 2"], true),
+        item("pe.vascular.no_edema", .pe, "Vascular", "No peripheral edema", ["no peripheral edema"], true),
+        item("pe.vascular.edema", .pe, "Vascular", "Peripheral edema", ["peripheral edema", "pitting edema"], false),
+        item("pe.vascular.diminished_pulses", .pe, "Vascular", "Diminished pulses", ["diminished pulses", "weak pulses"], false),
+        item("pe.vascular.delayed_refill", .pe, "Vascular", "Delayed capillary refill", ["delayed capillary refill"], false),
+        // Chest/Breast: added from the student SOAP template. Only the chest
+        // wall has normal findings, so "All Normal" never records a breast exam
+        // that was not done.
+        item("pe.chest.nontender", .pe, "Chest/Breast", "Chest wall nontender", ["chest wall nontender", "no chest wall tenderness"], true),
+        item("pe.chest.tenderness", .pe, "Chest/Breast", "Chest wall tenderness", ["chest wall tenderness"], false),
+        item("pe.chest.breast_mass", .pe, "Chest/Breast", "Breast mass", ["breast mass", "breast lump"], false),
+        item("pe.chest.nipple_discharge", .pe, "Chest/Breast", "Nipple discharge", ["nipple discharge"], false),
         item("pe.abd.soft", .pe, "Abdomen", "Soft", ["abdomen soft"], true),
         item("pe.abd.tender", .pe, "Abdomen", "Tender", ["abdominal tenderness", "tender"], false),
         item("pe.abd.guarding", .pe, "Abdomen", "Guarding", ["guarding"], false),
+        // Genitourinary: added from the student SOAP template. No genital
+        // exam findings, so "All Normal" never records one.
+        item("pe.gu.no_cva", .pe, "Genitourinary", "No CVA tenderness", ["no cva tenderness", "no costovertebral angle tenderness"], true),
+        item("pe.gu.cva", .pe, "Genitourinary", "CVA tenderness", ["cva tenderness", "costovertebral angle tenderness", "flank tenderness"], false),
+        item("pe.gu.suprapubic", .pe, "Genitourinary", "Suprapubic tenderness", ["suprapubic tenderness"], false),
+        // Lymphatic: added from the student SOAP template. Cervical nodes
+        // stay under Neck so saved notes keep their meaning.
+        item("pe.lymph.no_supraclavicular", .pe, "Lymphatic", "No supraclavicular lymphadenopathy", ["no supraclavicular lymphadenopathy"], true),
+        item("pe.lymph.supraclavicular", .pe, "Lymphatic", "Supraclavicular lymphadenopathy", ["supraclavicular lymphadenopathy"], false),
+        item("pe.lymph.axillary", .pe, "Lymphatic", "Axillary lymphadenopathy", ["axillary lymphadenopathy"], false),
+        item("pe.lymph.inguinal", .pe, "Lymphatic", "Inguinal lymphadenopathy", ["inguinal lymphadenopathy"], false),
         item("pe.msk.full_rom", .pe, "Musculoskeletal", "Full range of motion", ["full range of motion"], true),
         item("pe.msk.tenderness", .pe, "Musculoskeletal", "Muscle tenderness", ["muscle tenderness"], false),
         item("pe.msk.swelling", .pe, "Musculoskeletal", "Joint swelling", ["joint swelling"], false),

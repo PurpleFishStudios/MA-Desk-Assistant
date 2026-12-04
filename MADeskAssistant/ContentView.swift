@@ -1977,6 +1977,15 @@ struct ContentView: View {
             return
         }
 
+        // "Check my note": the student-template checks run in app code, not in the model.
+        if PracticeNoteRubric.isCheckCommand(input) {
+            assistant.commandText = ""
+            let reply = currentChatCase.map { PracticeNoteRubric.report(for: $0) }
+                ?? "No practice case is open, so there is nothing to check. Open a saved case or start a note first. Nothing was changed."
+            finishTurn(input, reply, state: .idle)
+            return
+        }
+
         // Saves and code lookup stay in application code. The model does not run these.
         if let action = PracticeNoteChatRouter.action(for: input) {
             assistant.commandText = ""
@@ -2109,17 +2118,33 @@ struct ContentView: View {
         let cpt = PracticeCPTStore.load(item.cptDraftData)
             .map(PracticeCPTStore.displayLine)
             .joined(separator: "; ")
+        let visit = PracticeVisitType(stored: item.visitType)
+        let vitals = PracticeVitalsStore.load(item.vitalsData).summary
+        // New template fields are capped so long notes still fit the on-device model.
+        func capped(_ text: String) -> String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return "not entered" }
+            return trimmed.count > 400 ? String(trimmed.prefix(400)) + "…" : trimmed
+        }
         return """
         Title: \(item.title)
         Identifier: \(item.identifier)
+        Visit type: \(visit == .notSet ? "not chosen" : visit.title)
         Reason: \(item.reasonForVisit)
         History: \(item.hpi)
+        Past medical history: \(capped(item.pastHistory))
+        Family history: \(capped(item.familyHistory))
+        Social history: \(capped(item.socialHistory))
         ROS: \(ros.isEmpty ? "nothing selected" : ros)
+        Vital signs: \(vitals.isEmpty ? "not entered" : vitals)
         Exam: \(exam.isEmpty ? "nothing selected" : exam)
+        Diagnostic results: \(capped(item.diagnosticResults))
         Assessment: \(item.assessment)
         Plan: \(item.plan)
         ICD-10-CM references: \(icd.isEmpty ? "none" : icd)
         CPT practice codes: \(cpt.isEmpty ? "none" : cpt)
+        Template check, computed by the app from the student SOAP template:
+        \(PracticeNoteRubric.aiSummary(for: item))
         """
     }
 

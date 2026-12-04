@@ -43,6 +43,10 @@ struct PracticeNoteNarrative: Equatable {
     var statedExam: String
     var statedCPT: StatedCPT?
     var raw: String
+    /// Vital signs typed in the chat, such as "BP 128/82, HR 88".
+    var vitals: PracticeVitals = .empty
+    /// A guess from words such as "annual physical" or "f/u". The student can change it.
+    var visitType: PracticeVisitType = .notSet
 
     var codingTerms: [String] {
         var seen = Set<String>()
@@ -309,16 +313,43 @@ enum PracticeNoteChatRouter {
             }
         }
 
+        // Vital signs go to the Vital Signs fields, so they are taken out of
+        // the complaint and exam text instead of appearing twice.
+        let vitals = PracticeChatVitalsParser.extract(from: original).vitals
+        concern = trimClause(PracticeChatVitalsParser.extract(from: concern).remainder)
+        statedExam = trimClause(PracticeChatVitalsParser.extract(from: statedExam).remainder)
+        request = trimClause(PracticeChatVitalsParser.extract(from: request).remainder)
+        let cleanConcern = clinicalConcern(concern)
+
         return PracticeNoteNarrative(
             ageYears: age(in: lowered),
             sex: sex(in: lowered),
             history: history,
-            concern: clinicalConcern(concern),
+            concern: cleanConcern,
             request: request,
             statedExam: statedExam,
             statedCPT: statedCPT(in: original, pattern: #"(?i)\bcpt(?:\s+code)?\s*#?\s*([0-9]{5})(?:[- ]([0-9]{2}))?(?:\s*[-—:]\s*|\s+)?([a-z][^.,;\n]{0,80})?"#),
-            raw: original
+            raw: original,
+            vitals: vitals,
+            visitType: visitType(in: lowered, hasConcern: !cleanConcern.isEmpty)
         )
+    }
+
+    /// Best guess at the visit type from the chat wording. Shown to the student as a guess.
+    static func visitType(in lowered: String, hasConcern: Bool) -> PracticeVisitType {
+        let wellCues = [
+            "annual physical", "routine physical", "sports physical", "school physical",
+            "annual exam", "well visit", "well-visit", "well child", "well-child", "wellness",
+            "preventive visit", "preventive exam", "check up", "checkup", "check-up"
+        ]
+        if wellCues.contains(where: { lowered.contains($0) }) {
+            return .well
+        }
+        let chronicPattern = #"(\bf/u\b|follow[- ]?up|\brefill|\brecheck|\bmanagement of\b|\bchronic\b)"#
+        if lowered.range(of: chronicPattern, options: .regularExpression) != nil {
+            return .chronic
+        }
+        return hasConcern ? .episodic : .notSet
     }
 
     private static func clinicalConcern(_ text: String) -> String {
@@ -331,8 +362,15 @@ enum PracticeNoteChatRouter {
         where value.lowercased().hasPrefix(prefix) {
             value = String(value.dropFirst(prefix.count))
         }
+        // Age and sex are kept separately, so a leading "60 year old male" or
+        // "pt is a 45 y/o woman with" is removed from the complaint.
+        if let lead = value.range(of: demographicLead, options: [.regularExpression, .caseInsensitive]) {
+            value.removeSubrange(lead)
+        }
         return value.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.;")))
     }
+
+    private static let demographicLead = #"^(?:(?:the\s+)?(?:pt|patient)\s+(?:is\s+)?)?(?:an?\s+)?\d{1,3}\s*[- ]?\s*(?:years?[- ]old|yrs?[- ]old|y/o|yo|y\.o\.)\s*(?:(?:male|female|man|woman|boy|girl)\b)?\s*(?:,\s*)?(?:(?:with|who has|w/|presenting with|presents with|here with|has)\s+)?"#
 
     private static let startPrefixes = [
         "start a soap note",
@@ -531,40 +569,54 @@ enum PracticeNoteChatRouter {
 
 enum PracticeNoteTemplate {
     static func make(from narrative: PracticeNoteNarrative) -> PracticeNoteFields {
-        let person = demographicLine(narrative)
-        let history = narrative.history.isEmpty ? "Not stated." : narrative.history
-        let concern = narrative.concern.isEmpty ? "Not stated." : narrative.concern
-        let request = narrative.request.isEmpty ? "Not stated." : narrative.request
-        var plan = """
-        Draft for practice editing. This is not a treatment plan.
-        Request stated in chat: \(request)
-
-        \(CPTDraftText.initialBlock)
-        """
+        // The student template says the final note must not contain
+        // instructions, so the draft holds only what the chat stated.
+        // Fictional-case and "not a diagnosis" notices stay in the app UI and
+        // on every PDF page footer.
+        var plan = CPTDraftText.initialBlock
         if let cpt = narrative.statedCPT {
             plan = CPTDraftText.add(cpt, to: plan).text
         }
         return PracticeNoteFields(
             title: title(for: narrative),
-            reasonForVisit: narrative.concern.isEmpty ? "Not stated in chat." : clip(narrative.concern, 180),
-            hpi: """
-            Draft from chat. Keep only facts that belong in this fictional assignment.
-
-            \(person)
-            History: \(history)
-            Concern: \(concern)
-            """,
+            reasonForVisit: capitalizedFirst(clip(narrative.concern.isEmpty ? narrative.request : narrative.concern, 180)),
+            hpi: openingHPI(for: narrative),
             ros: ros(for: narrative),
             pe: pe(for: narrative),
-            assessment: """
-            Draft for practice editing. This is not a diagnosis.
-
-            Chat summary: \(person) History: \(history) Concern: \(concern) Request: \(request)
-
-            Write the assessment you would submit. ICD-10-CM entries on this case are references for review, not a chosen diagnosis.
-            """,
+            // Left empty: the student writes the assessment. The template
+            // check lists it as missing until they do.
+            assessment: "",
             plan: plan
         )
+    }
+
+    /// First sentences of the HPI, built only from what the chat stated.
+    /// Stated past history is saved to Past Medical History instead.
+    private static func openingHPI(for narrative: PracticeNoteNarrative) -> String {
+        let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;"))
+        let concern = narrative.concern.trimmingCharacters(in: trim)
+        let request = narrative.request.trimmingCharacters(in: trim)
+        var sentences: [String] = []
+        if !concern.isEmpty {
+            if let age = narrative.ageYears, concern.contains(String(age)) {
+                // The concern still says who the patient is, so it is kept as written.
+                sentences.append(capitalizedFirst(concern) + ".")
+            } else {
+                // "f/u diabetes" or "annual physical" is a reason to come in, not a symptom.
+                let visitWords = #"^(?:f/u|follow[- ]?up|refill|med(?:ication)? refill|recheck|annual|routine|well|wellness|check[- ]?up|physical)\b"#
+                let verb = concern.range(of: visitWords, options: [.regularExpression, .caseInsensitive]) != nil
+                    ? "presents for"
+                    : "presents with"
+                sentences.append("\(demographicPhrase(narrative)) \(verb) \(concern).")
+            }
+        }
+        if !request.isEmpty {
+            // With no complaint, the request is the reason for the visit.
+            sentences.append(concern.isEmpty
+                ? "\(demographicPhrase(narrative)) presents for \(request)."
+                : "Requests \(request).")
+        }
+        return sentences.joined(separator: " ")
     }
 
     static func remove(phrase: String, from section: String) -> (text: String, removed: Bool) {
@@ -657,7 +709,7 @@ enum PracticeNoteTemplate {
 
     private static func title(for narrative: PracticeNoteNarrative) -> String {
         let code = PracticeCaseCode.make(age: narrative.ageYears, sex: narrative.sex)
-        let concern = clip(narrative.concern, 48)
+        let concern = clip(narrative.concern.isEmpty ? narrative.request : narrative.concern, 48)
         if !concern.isEmpty {
             let shown = concern.prefix(1).uppercased() + String(concern.dropFirst())
             return clip("\(code) — \(shown)", 80)
@@ -665,17 +717,22 @@ enum PracticeNoteTemplate {
         return "\(code) — Practice note"
     }
 
-    private static func demographicLine(_ narrative: PracticeNoteNarrative) -> String {
+    /// "60-year-old male", "45-year-old patient", "Female patient", or "Patient".
+    private static func demographicPhrase(_ narrative: PracticeNoteNarrative) -> String {
         switch (narrative.ageYears, narrative.sex) {
         case let (age?, sex?):
-            return "\(age)-year-old \(sex) patient."
+            return "\(age)-year-old \(sex)"
         case let (age?, nil):
-            return "\(age)-year-old patient."
+            return "\(age)-year-old patient"
         case let (nil, sex?):
-            return "\(sex.capitalized) patient. Age was not stated."
+            return "\(sex.capitalized) patient"
         case (nil, nil):
-            return "Age and sex were not stated."
+            return "Patient"
         }
+    }
+
+    private static func capitalizedFirst(_ text: String) -> String {
+        text.prefix(1).uppercased() + String(text.dropFirst())
     }
 
     private static func clip(_ text: String, _ limit: Int) -> String {
@@ -770,5 +827,103 @@ enum CPTDraftText {
             return plan.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + block
         }
         return plan.replacingCharacters(in: start.lowerBound..<end.upperBound, with: block)
+    }
+}
+
+/// Finds vital signs typed in a chat sentence, such as "BP 128/82, HR 88, temp 99.1".
+/// Values outside believable adult and child ranges are skipped, not guessed.
+enum PracticeChatVitalsParser {
+    static func extract(from text: String) -> (vitals: PracticeVitals, remainder: String) {
+        var vitals = PracticeVitals()
+        guard !text.isEmpty else { return (vitals, text) }
+        let source = text as NSString
+        let whole = NSRange(location: 0, length: source.length)
+        var found: [NSRange] = []
+        let lead = #"\s*(?:of|is|was|at|:|=)?\s*"#
+
+        func match(_ pattern: String) -> NSTextCheckingResult? {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let result = regex.firstMatch(in: text, range: whole),
+                  !found.contains(where: { NSIntersectionRange($0, result.range).length > 0 }) else { return nil }
+            return result
+        }
+        func group(_ result: NSTextCheckingResult, _ index: Int) -> String? {
+            let range = result.range(at: index)
+            guard range.location != NSNotFound else { return nil }
+            return source.substring(with: range)
+        }
+        func number(_ value: Double) -> String {
+            value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
+        }
+
+        if let m = match(#"\b(?:bp|blood pressure)"# + lead + #"(\d{2,3})\s*/\s*(\d{2,3})\b"#),
+           let systolic = group(m, 1).flatMap(Int.init), let diastolic = group(m, 2).flatMap(Int.init),
+           (60...260).contains(systolic), (30...160).contains(diastolic) {
+            vitals.bloodPressure = "\(systolic)/\(diastolic)"
+            found.append(m.range)
+        }
+        if let m = match(#"\b(?:hr|heart rate|pulse)"# + lead + #"(\d{2,3})\b(?:\s*bpm\b)?"#),
+           let value = group(m, 1).flatMap(Int.init), (20...250).contains(value) {
+            vitals.heartRate = String(value)
+            found.append(m.range)
+        }
+        if let m = match(#"\b(?:rr|resp(?:iratory)? rate|respirations?)"# + lead + #"(\d{1,2})\b"#),
+           let value = group(m, 1).flatMap(Int.init), (4...80).contains(value) {
+            vitals.respiratoryRate = String(value)
+            found.append(m.range)
+        }
+        if let m = match(#"\b(?:temp|temperature)"# + lead + #"(\d{2,3}(?:\.\d{1,2})?)\s*(?:°\s*)?([cf])?\b"#),
+           let value = group(m, 1).flatMap(Double.init) {
+            let unit = group(m, 2)?.lowercased()
+            var fahrenheit: Double?
+            if unit == "c" || (unit == nil && (30...45).contains(value)) {
+                fahrenheit = (value * 9 / 5 + 32)
+            } else if (85...110).contains(value) {
+                fahrenheit = value
+            }
+            if let fahrenheit, (85...110).contains(fahrenheit) {
+                vitals.temperature = number((fahrenheit * 10).rounded() / 10)
+                found.append(m.range)
+            }
+        }
+        if let m = match(#"\b(?:spo2|sp02|o2 sat(?:uration)?|sats?|saturation|pulse ox(?:imetry)?)"# + lead + #"(\d{2,3})\s*%?"#),
+           let value = group(m, 1).flatMap(Int.init), (50...100).contains(value) {
+            vitals.oxygenSaturation = String(value)
+            found.append(m.range)
+        }
+        if let m = match(#"\b(?:ht|height)"# + lead + #"(\d)\s*(?:'|ft|feet|foot)\s*(?:(\d{1,2})\s*(?:"|in\b|inches\b)?)?"#),
+           let feet = group(m, 1).flatMap(Int.init) {
+            let inches = group(m, 2).flatMap(Int.init) ?? 0
+            if (1...8).contains(feet), inches < 12 {
+                vitals.heightInches = String(feet * 12 + inches)
+                found.append(m.range)
+            }
+        } else if let m = match(#"\b(?:ht|height)"# + lead + #"(\d{2,3}(?:\.\d)?)\s*(in\b|inches\b|"|cm\b)?"#),
+                  let value = group(m, 1).flatMap(Double.init) {
+            let inches = group(m, 2)?.lowercased() == "cm" ? value / 2.54 : value
+            if (10...96).contains(inches) {
+                vitals.heightInches = number((inches * 10).rounded() / 10)
+                found.append(m.range)
+            }
+        }
+        if let m = match(#"\b(?:wt|weight)"# + lead + #"(\d{1,3}(?:\.\d{1,2})?)\s*(lbs?\b|pounds\b|kg\b|kilograms\b)?"#),
+           let value = group(m, 1).flatMap(Double.init) {
+            let unit = group(m, 2)?.lowercased() ?? ""
+            let pounds = unit.hasPrefix("k") ? value * 2.20462 : value
+            if (2...700).contains(pounds) {
+                vitals.weightPounds = number((pounds * 10).rounded() / 10)
+                found.append(m.range)
+            }
+        }
+
+        let remaining = NSMutableString(string: text)
+        for range in found.sorted(by: { $0.location > $1.location }) {
+            remaining.deleteCharacters(in: range)
+        }
+        var remainder = remaining as String
+        remainder = remainder.replacingOccurrences(of: #"\s*([,;.])(?:\s*[,;.])+"#, with: "$1", options: .regularExpression)
+        remainder = remainder.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        remainder = remainder.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;.")))
+        return (vitals, remainder)
     }
 }

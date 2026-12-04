@@ -4,6 +4,10 @@
 //
 //  Created by Sebastian Esquerra on 9/30/26.
 //
+//  Layout follows the student SOAP template: Subjective, Objective,
+//  Assessment, Plan. Sections with nothing entered are left out, as the
+//  template asks, and the ROS and exam are grouped by body system.
+//
 #if os(macOS)
 import AppKit
 fileprivate typealias PDFFont = NSFont
@@ -23,9 +27,22 @@ struct PracticeNotePDFSnapshot {
     let savedAt: Date
     let reasonForVisit: String
     let hpi: String
+    /// Visit type title, or empty when not chosen.
+    let visitType: String
+    let pastHistory: String
+    let familyHistory: String
+    let socialHistory: String
+    /// Vitals as one line with units, plus calculated BMI. Empty when none were entered.
+    let vitals: String
+    let diagnosticResults: String
+    /// Flat ROS and exam text, kept for any caller that still reads it.
     let ros: String
     let pe: String
+    /// ROS and exam grouped by body system, in template order.
+    let rosGroups: [(system: String, text: String)]
+    let peGroups: [(system: String, text: String)]
     let assessment: String
+    /// Plan without the app's CPT draft block. CPT codes print in their own section.
     let plan: String
     let references: [(code: String, description: String, year: String, plan: String)]
     let cptLines: [String]
@@ -36,14 +53,70 @@ struct PracticeNotePDFSnapshot {
         savedAt = item.updatedAt
         reasonForVisit = item.reasonForVisit
         hpi = item.hpi
+        let type = PracticeVisitType(stored: item.visitType)
+        visitType = type == .notSet ? "" : type.title
+        pastHistory = item.pastHistory
+        familyHistory = item.familyHistory
+        socialHistory = item.socialHistory
+        vitals = PracticeVitalsStore.load(item.vitalsData).summary
+        diagnosticResults = item.diagnosticResults
         ros = PracticeTemplateStore.exportText(from: item.ros)
         pe = PracticeTemplateStore.exportText(from: item.pe)
+        rosGroups = PracticeNotePDFGrouping.groups(item.ros, kind: .ros)
+        peGroups = PracticeNotePDFGrouping.groups(item.pe, kind: .pe)
         assessment = item.assessment
-        plan = item.plan
+        plan = PracticeNoteRubric.planWithoutCPTBlock(item.plan)
         references = item.codeReferences
             .sorted { $0.addedAt < $1.addedAt }
             .map { ($0.code, $0.descriptionText, $0.fiscalYear, $0.planNote) }
         cptLines = PracticeCPTStore.load(item.cptDraftData).map(PracticeCPTStore.displayLine)
+    }
+}
+
+/// Groups saved ROS or exam buttons by body system for the PDF.
+enum PracticeNotePDFGrouping {
+    /// Exam order from the student template. Systems not listed keep library order after these.
+    static let examOrder = [
+        "General", "Head", "Eyes", "ENMT", "Neck", "Lungs", "Cardiovascular", "Vascular",
+        "Chest/Breast", "Abdomen", "Genitourinary", "Lymphatic", "Musculoskeletal",
+        "Skin", "Neurologic", "Psychiatric"
+    ]
+
+    /// Returns one entry per system that has selections, then "Other" for typed findings.
+    /// Text saved before the buttons existed comes back as one entry with an empty system.
+    static func groups(_ stored: String, kind: PracticeTemplateKind) -> [(system: String, text: String)] {
+        guard let document = PracticeTemplateStore.decode(stored) else {
+            let typed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+            return typed.isEmpty ? [] : [(system: "", text: typed)]
+        }
+
+        var bySystem: [String: [String]] = [:]
+        for selection in document.selections {
+            guard let finding = PracticeTemplateLibrary.finding(id: selection.id), finding.kind == kind else {
+                continue
+            }
+            let detail = selection.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = detail.isEmpty ? finding.label : "\(finding.label) (\(detail))"
+            bySystem[finding.system, default: []].append(shown)
+        }
+
+        let library = PracticeTemplateLibrary.systems(kind)
+        let order: [String]
+        if kind == .pe {
+            order = examOrder.filter { library.contains($0) } + library.filter { !examOrder.contains($0) }
+        } else {
+            order = library
+        }
+
+        var result: [(system: String, text: String)] = order.compactMap { system -> (system: String, text: String)? in
+            guard let items = bySystem[system], !items.isEmpty else { return nil }
+            return (system: PracticeNoteRubric.displayName(system), text: items.joined(separator: "; "))
+        }
+        let extra = document.extraNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !extra.isEmpty {
+            result.append((system: "Other", text: extra))
+        }
+        return result
     }
 }
 
@@ -197,17 +270,29 @@ enum PracticeNotePDFExporter {
             y += height + spacingAfter
         }
 
-        func addSection(_ heading: String, _ value: String) {
+        func isBlank(_ text: String) -> Bool {
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        /// S, O, A, or P heading. Keeps room for a few lines under it so it
+        /// is not left alone at the bottom of a page.
+        func addPartHeading(_ text: String) {
+            let heading = makeText(text, size: 14, bold: true)
+            ensureSpace(measuredHeight(heading) + 48)
+            addLine(text, size: 14, bold: true, spacingAfter: 6)
+        }
+
+        func addHeading(_ text: String) {
+            let heading = makeText(text, size: 12, bold: true)
+            ensureSpace(measuredHeight(heading) + 22)
+            addLine(text, size: 12, bold: true, spacingAfter: 4)
+        }
+
+        /// Body text. Split by paragraph, then into word-sized pieces, so no
+        /// paragraph can run past a page boundary.
+        func addParagraphs(_ value: String) {
             let content = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            let displayValue = content.isEmpty ? "Not entered" : content
-
-            let headingText = makeText(heading, size: 12, bold: true)
-            ensureSpace(measuredHeight(headingText) + 22)
-            addLine(heading, size: 12, bold: true, spacingAfter: 4)
-
-            // Split long text by paragraph, then by word-sized pieces so no
-            // paragraph can run past a page boundary.
-            let paragraphs = displayValue.components(separatedBy: .newlines)
+            let paragraphs = content.components(separatedBy: .newlines)
 
             for paragraph in paragraphs {
                 if paragraph.isEmpty {
@@ -232,7 +317,43 @@ enum PracticeNotePDFExporter {
                     addLine(current, spacingAfter: 4)
                 }
             }
+        }
 
+        /// Heading plus text. Nothing is drawn when the text is empty.
+        func addSection(_ heading: String, _ value: String) {
+            guard !isBlank(value) else { return }
+            addHeading(heading)
+            addParagraphs(value)
+            y += 8
+        }
+
+        /// "Constitutional: No fever; No chills" with the system name in bold.
+        func addLabeled(_ label: String, _ value: String) {
+            let line = NSMutableAttributedString(attributedString: makeText("\(label): ", size: 11, bold: true))
+            line.append(makeText(value, size: 11, bold: false))
+            let height = measuredHeight(line)
+            if height > 200 {
+                // Very long typed findings: fall back to wrapped paragraphs.
+                addLine(label, bold: true, spacingAfter: 2)
+                addParagraphs(value)
+                return
+            }
+            ensureSpace(height + 4)
+            draw(line, at: y)
+            y += height + 4
+        }
+
+        /// ROS or exam grouped by system. Nothing is drawn when there are no groups.
+        func addGroupedSection(_ heading: String, _ groups: [(system: String, text: String)]) {
+            guard !groups.isEmpty else { return }
+            addHeading(heading)
+            for group in groups {
+                if group.system.isEmpty {
+                    addParagraphs(group.text)
+                } else {
+                    addLabeled(group.system, group.text)
+                }
+            }
             y += 8
         }
 
@@ -256,6 +377,9 @@ enum PracticeNotePDFExporter {
 
         addLine("Case title: \(title.isEmpty ? "Not entered" : title)", bold: true)
         addLine("Fake case identifier: \(identifier.isEmpty ? "Not entered" : identifier)")
+        if !isBlank(note.visitType) {
+            addLine("Visit type: \(note.visitType)")
+        }
         addLine(
             "Last saved: \(note.savedAt.formatted(date: .abbreviated, time: .shortened))",
             size: 10,
@@ -263,65 +387,88 @@ enum PracticeNotePDFExporter {
             spacingAfter: 18
         )
 
-        addSection("Reason for Visit", note.reasonForVisit)
-        addSection("HPI — History of Present Illness", note.hpi)
-        addSection("ROS — Review of Systems", note.ros)
-        addSection("PE — Physical Examination", note.pe)
-        addSection("Assessment", note.assessment)
-        addSection("Plan", note.plan)
+        let codePlans = note.references.filter { !isBlank($0.plan) }
 
-        addLine(
-            "ICD-10-CM References for Review",
-            size: 12,
-            bold: true,
-            spacingAfter: 8
-        )
+        let hasSubjective = !isBlank(note.reasonForVisit) || !isBlank(note.hpi)
+            || !isBlank(note.pastHistory) || !isBlank(note.familyHistory) || !isBlank(note.socialHistory)
+            || !note.rosGroups.isEmpty
+        let hasObjective = !isBlank(note.vitals) || !note.peGroups.isEmpty || !isBlank(note.diagnosticResults)
+        let hasAssessment = !isBlank(note.assessment) || !note.references.isEmpty
+        let hasPlan = !isBlank(note.plan) || !codePlans.isEmpty
 
-        if note.references.isEmpty {
-            addLine("None selected")
-        } else {
-            for reference in note.references {
-                let codePlan = reference.plan.trimmingCharacters(in: .whitespacesAndNewlines)
-                addLine(
-                    "\(reference.code) — \(reference.description) (\(reference.year))",
-                    spacingAfter: codePlan.isEmpty ? 8 : 3
-                )
-                if !codePlan.isEmpty {
+        if !(hasSubjective || hasObjective || hasAssessment || hasPlan) {
+            addLine("No note content has been entered yet.", color: .darkGray, spacingAfter: 12)
+        }
+
+        if hasSubjective {
+            addPartHeading("Subjective")
+            addSection("Chief Complaint", note.reasonForVisit)
+            addSection("History of Present Illness", note.hpi)
+            addSection("Past Medical History", note.pastHistory)
+            addSection("Family History", note.familyHistory)
+            addSection("Social History", note.socialHistory)
+            addGroupedSection("Review of Systems", note.rosGroups)
+        }
+
+        if hasObjective {
+            addPartHeading("Objective")
+            addSection("Vital Signs", note.vitals)
+            addGroupedSection("Physical Examination", note.peGroups)
+            addSection("Diagnostic Results", note.diagnosticResults)
+        }
+
+        if hasAssessment {
+            addPartHeading("Assessment")
+            if !isBlank(note.assessment) {
+                addParagraphs(note.assessment)
+                y += 8
+            }
+            if !note.references.isEmpty {
+                addHeading("ICD-10-CM")
+                for reference in note.references {
                     addLine(
-                        "Plan: \(codePlan)",
-                        size: 10,
-                        color: .darkGray,
-                        spacingAfter: 8
+                        "\(reference.code) — \(reference.description) (\(reference.year))",
+                        spacingAfter: 6
                     )
                 }
+                addLine(
+                    "References are for review. They are not assigned diagnoses or final billing codes.",
+                    size: 9,
+                    color: .darkGray,
+                    spacingAfter: 12
+                )
             }
         }
 
-        addLine(
-            "References are for review. They are not assigned diagnoses or final billing codes.",
-            size: 9,
-            color: .darkGray,
-            spacingAfter: 12
-        )
+        if hasPlan {
+            addPartHeading("Plan")
+            if !isBlank(note.plan) {
+                addParagraphs(note.plan)
+                y += 8
+            }
+            if !codePlans.isEmpty {
+                addHeading("Plan by Diagnosis")
+                for reference in codePlans {
+                    addLabeled(
+                        reference.code,
+                        reference.plan.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                }
+                y += 8
+            }
+        }
 
-        addLine(
-            "CPT Practice Codes",
-            size: 12,
-            bold: true,
-            spacingAfter: 8
-        )
-        if note.cptLines.isEmpty {
-            addLine("None selected")
-        } else {
+        if !note.cptLines.isEmpty {
+            addHeading("CPT Practice Codes")
             for line in note.cptLines {
                 addLine(line, spacingAfter: 8)
             }
+            addLine(
+                "CPT entries are a teaching subset, not the official CPT code set and not a final billing choice.",
+                size: 9,
+                color: .darkGray
+            )
         }
-        addLine(
-            "CPT entries are a teaching subset, not the official CPT code set and not a final billing choice.",
-            size: 9,
-            color: .darkGray
-        )
 
         endPage()
         context.closePDF()

@@ -110,30 +110,28 @@ final class HomeICDLookup {
             return ICDReferenceLookup(matches: [], note: "No local ICD-10-CM entry matched \(term). Nothing was attached.")
         }
 
-        let words = term
-            .lowercased()
-            .split(whereSeparator: { !$0.isLetter })
-            .map(String.init)
-            .filter { $0.count >= 4 }
+        // Spelling correction and relaxed fallback can return loosely related
+        // entries. A code is attached only when every meaningful word in the
+        // term appears in its description (a one-letter typo is allowed).
+        // Filler words such as "with" or "male" never count as a match.
+        let words = Self.meaningfulWords(in: term)
+        guard !words.isEmpty else {
+            return ICDReferenceLookup(
+                matches: [],
+                note: "“\(term)” has no condition words to match. Nothing was attached."
+            )
+        }
         if let billable = hits.first(where: { hit in
-            hit.code.isBillable && !hit.isIncomplete && words.contains {
-                hit.code.longDescription.localizedCaseInsensitiveContains($0)
-            }
+            hit.code.isBillable && !hit.isIncomplete && Self.describes(hit.code.longDescription, allOf: words)
         }) {
             return ICDReferenceLookup(
                 matches: [ICDReferenceMatch(code: billable.code.code, descriptionText: billable.code.longDescription)],
                 note: nil
             )
         }
-        if !words.isEmpty {
-            return ICDReferenceLookup(
-                matches: [],
-                note: "No ICD-10-CM description contained “\(words.joined(separator: " "))”. Nothing was attached."
-            )
-        }
         return ICDReferenceLookup(
             matches: [],
-            note: "No billable ICD-10-CM match for “\(term)”. Nothing was attached."
+            note: "No billable ICD-10-CM description matched all of “\(words.joined(separator: " "))”. Nothing was attached. Look it up with “What is the code for …?”, then attach the exact code."
         )
     }
 
@@ -147,6 +145,67 @@ final class HomeICDLookup {
 
     private static func flatCode(_ term: String) -> String {
         term.filter { $0.isLetter || $0.isNumber }.lowercased()
+    }
+
+    /// Words that appear in visit sentences but never identify a condition.
+    private static let fillerWords: Set<String> = [
+        "with", "without", "and", "that", "this", "from", "have", "having",
+        "patient", "male", "female", "year", "years", "old", "presents", "presenting",
+        "here", "history", "complains", "complaining", "reports", "states", "visit",
+        "today", "since", "about", "for", "the", "who"
+    ]
+
+    /// Lowercased words of 4+ letters that are not filler words.
+    static func meaningfulWords(in term: String) -> [String] {
+        term.lowercased()
+            .split(whereSeparator: { !$0.isLetter })
+            .map(String.init)
+            .filter { $0.count >= 4 && !fillerWords.contains($0) }
+    }
+
+    /// True when every word appears in the description, as a whole word, as
+    /// part of a word ("cough" in "coughing"), or one letter off for words of
+    /// 5+ letters ("lukemia" for "leukemia").
+    static func describes(_ description: String, allOf words: [String]) -> Bool {
+        let descriptionWords = description.lowercased()
+            .split(whereSeparator: { !$0.isLetter })
+            .map(String.init)
+        return words.allSatisfy { word in
+            descriptionWords.contains { candidate in
+                candidate == word
+                    || candidate.contains(word)
+                    || (word.count >= 5 && isOneEditApart(word, candidate))
+            }
+        }
+    }
+
+    /// True when the words differ by one inserted, removed, or changed letter.
+    private static func isOneEditApart(_ first: String, _ second: String) -> Bool {
+        let a = Array(first)
+        let b = Array(second)
+        guard abs(a.count - b.count) <= 1 else { return false }
+        var i = 0
+        var j = 0
+        var edits = 0
+        while i < a.count && j < b.count {
+            if a[i] == b[j] {
+                i += 1
+                j += 1
+                continue
+            }
+            edits += 1
+            if edits > 1 { return false }
+            if a.count > b.count {
+                i += 1
+            } else if a.count < b.count {
+                j += 1
+            } else {
+                i += 1
+                j += 1
+            }
+        }
+        edits += (a.count - i) + (b.count - j)
+        return edits <= 1
     }
 }
 

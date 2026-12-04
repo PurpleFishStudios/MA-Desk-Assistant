@@ -18,6 +18,15 @@ final class PracticeCase {
     var updatedAt: Date
     var ownerProfileID: String? = "guest"
     var cptDraftData: String = ""
+    /// Added for the student SOAP template. The default values let SwiftData
+    /// add these fields to existing saved cases without losing data.
+    var visitType: String = ""
+    var pastHistory: String = ""
+    var familyHistory: String = ""
+    var socialHistory: String = ""
+    /// JSON from PracticeVitalsStore. Empty when no vitals were entered.
+    var vitalsData: String = ""
+    var diagnosticResults: String = ""
     @Relationship(deleteRule: .cascade) var codeReferences: [PracticeCodeReference] = []
 
     init(identifier: String, title: String, ownerProfileID: String = "guest") {
@@ -63,6 +72,12 @@ private struct PracticeCaseDraft: Equatable {
     var pe: String
     var assessment: String
     var plan: String
+    var visitType: String
+    var pastHistory: String
+    var familyHistory: String
+    var socialHistory: String
+    var vitals: PracticeVitals
+    var diagnosticResults: String
     /// Per-code plan text keyed by ICD-10-CM code. Empty plans are left out
     /// so an untouched code never counts as an unsaved change.
     var codePlans: [String: String]
@@ -76,6 +91,12 @@ private struct PracticeCaseDraft: Equatable {
         pe = item.pe
         assessment = item.assessment
         plan = item.plan
+        visitType = item.visitType
+        pastHistory = item.pastHistory
+        familyHistory = item.familyHistory
+        socialHistory = item.socialHistory
+        vitals = PracticeVitalsStore.load(item.vitalsData)
+        diagnosticResults = item.diagnosticResults
         var plans: [String: String] = [:]
         for reference in item.codeReferences where !reference.planNote.isEmpty {
             plans[reference.code] = reference.planNote
@@ -92,6 +113,16 @@ private struct PracticeCaseDraft: Equatable {
         item.pe = pe
         item.assessment = assessment
         item.plan = plan
+        item.visitType = visitType
+        item.pastHistory = pastHistory
+        item.familyHistory = familyHistory
+        item.socialHistory = socialHistory
+        // Only rewrite saved vitals when they changed, so opening and saving a
+        // case never reformats what is already stored.
+        if vitals != PracticeVitalsStore.load(item.vitalsData) {
+            item.vitalsData = PracticeVitalsStore.save(vitals)
+        }
+        item.diagnosticResults = diagnosticResults
         for reference in item.codeReferences {
             reference.planNote = codePlans[reference.code] ?? ""
         }
@@ -140,7 +171,11 @@ struct PracticeCasesView: View {
                 PracticeTemplateStore.exportText(from: item.pe),
                 item.cptDraftData,
                 item.assessment,
-                item.plan
+                item.plan,
+                item.pastHistory,
+                item.familyHistory,
+                item.socialHistory,
+                item.diagnosticResults
             ]
             .contains {
                 $0.localizedCaseInsensitiveContains(query)
@@ -566,9 +601,11 @@ private struct PracticeCaseEditor: View {
                         )
 
                         labeledField(
-                            "Reason for visit",
+                            "Chief complaint (reason for visit)",
                             text: $draft.reasonForVisit
                         )
+
+                        visitTypePicker
                     }
                 } label: {
                     sectionLabel("Case details", systemImage: "person.text.rectangle")
@@ -579,6 +616,24 @@ private struct PracticeCaseEditor: View {
                         editor(
                             "HPI — History of Present Illness",
                             text: $draft.hpi
+                        )
+
+                        editor(
+                            "Past Medical History",
+                            hint: "Conditions with year diagnosed; medications with dose and adherence (prescription, OTC, supplements); allergies with reactions; surgeries with dates; hospital or ER visits in the past 12 months; immunizations with dates.",
+                            text: $draft.pastHistory
+                        )
+
+                        editor(
+                            "Family History",
+                            hint: "Three generations. Name each person, such as maternal grandmother, not “grandparents” or “kids”.",
+                            text: $draft.familyHistory
+                        )
+
+                        editor(
+                            "Social History",
+                            hint: "Every visit: alcohol, tobacco or vaping, drugs. As relevant: work or school and insurance, living situation, stress, sleep, nutrition, exercise, safety, exposures.",
+                            text: $draft.socialHistory
                         )
 
                         PracticeTemplateEditor(
@@ -592,11 +647,21 @@ private struct PracticeCaseEditor: View {
                 }
 
                 GroupBox {
-                    PracticeTemplateEditor(
-                        title: "PE — Physical Examination",
-                        kind: .pe,
-                        stored: $draft.pe
-                    )
+                    VStack(alignment: .leading, spacing: 18) {
+                        vitalsEditor
+
+                        PracticeTemplateEditor(
+                            title: "PE — Physical Examination",
+                            kind: .pe,
+                            stored: $draft.pe
+                        )
+
+                        editor(
+                            "Diagnostic Results",
+                            hint: "Labs, imaging, or point-of-care tests with values. Leave empty if none were done.",
+                            text: $draft.diagnosticResults
+                        )
+                    }
                 } label: {
                     sectionLabel("Objective", systemImage: "stethoscope")
                 }
@@ -1118,10 +1183,16 @@ private struct PracticeCaseEditor: View {
 
             Divider()
 
-            preview("Reason for Visit", draft.reasonForVisit)
+            preview("Visit Type", PracticeVisitType(stored: draft.visitType) == .notSet ? "" : PracticeVisitType(stored: draft.visitType).title)
+            preview("Chief Complaint", draft.reasonForVisit)
             preview("HPI — History of Present Illness", draft.hpi)
+            preview("Past Medical History", draft.pastHistory)
+            preview("Family History", draft.familyHistory)
+            preview("Social History", draft.socialHistory)
             preview("ROS — Review of Systems", PracticeTemplateStore.exportText(from: draft.ros))
+            preview("Vital Signs", draft.vitals.summary)
             preview("PE — Physical Examination", PracticeTemplateStore.exportText(from: draft.pe))
+            preview("Diagnostic Results", draft.diagnosticResults)
             preview("Assessment", draft.assessment)
             preview("Plan", draft.plan)
 
@@ -1337,11 +1408,26 @@ private struct PracticeCaseEditor: View {
         HPI:
         \(savedValue(item.hpi, fallback: "Not entered"))
 
+        Past medical history:
+        \(savedValue(item.pastHistory, fallback: "Not entered"))
+
+        Family history:
+        \(savedValue(item.familyHistory, fallback: "Not entered"))
+
+        Social history:
+        \(savedValue(item.socialHistory, fallback: "Not entered"))
+
         ROS:
         \(savedValue(PracticeTemplateStore.exportText(from: item.ros), fallback: "Not entered"))
 
+        Vital signs:
+        \(savedValue(PracticeVitalsStore.load(item.vitalsData).summary, fallback: "Not entered"))
+
         Physical exam:
         \(savedValue(PracticeTemplateStore.exportText(from: item.pe), fallback: "Not entered"))
+
+        Diagnostic results:
+        \(savedValue(item.diagnosticResults, fallback: "Not entered"))
 
         Assessment:
         \(savedValue(item.assessment, fallback: "Not entered"))
@@ -1409,9 +1495,14 @@ private struct PracticeCaseEditor: View {
     }
     private func documentationReview() -> String {
         let sections: [(String, String)] = [
+            ("Visit type", item.visitType),
             ("Reason for visit", item.reasonForVisit),
             ("HPI", item.hpi),
+            ("Past medical history", item.pastHistory),
+            ("Family history", item.familyHistory),
+            ("Social history", item.socialHistory),
             ("ROS", item.ros),
+            ("Vital signs", item.vitalsData),
             ("PE", item.pe),
             ("Assessment", item.assessment),
             ("Plan", item.plan)
@@ -1623,9 +1714,14 @@ private struct PracticeCaseEditor: View {
                 : .secondary
             )
 
-            reviewRow("Reason for visit", draft.reasonForVisit)
+            reviewRow("Visit type", draft.visitType)
+            reviewRow("Chief complaint", draft.reasonForVisit)
             reviewRow("HPI", draft.hpi)
+            reviewRow("Past medical history", draft.pastHistory)
+            reviewRow("Family history", draft.familyHistory)
+            reviewRow("Social history", draft.socialHistory)
             reviewRow("ROS", PracticeTemplateStore.exportText(from: draft.ros))
+            reviewRow("Vital signs", draft.vitals.summary)
             reviewRow("PE", PracticeTemplateStore.exportText(from: draft.pe))
             reviewRow("Assessment", draft.assessment)
             reviewRow("Plan", draft.plan)
@@ -1665,6 +1761,59 @@ private struct PracticeCaseEditor: View {
         }
     }
 
+    /// Episodic, well, or chronic. The template grades each differently.
+    private var visitTypePicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Visit type")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Picker("Visit type", selection: $draft.visitType) {
+                ForEach(PracticeVisitType.allCases) { type in
+                    Text(type.title).tag(type.rawValue)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+    }
+
+    /// Vital signs typed by the student. BMI is calculated, not typed.
+    private var vitalsEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Vital Signs")
+                .font(.headline)
+
+            Text("Required for every patient. Head circumference only for ages 0–24 months.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .topLeading)],
+                alignment: .leading,
+                spacing: 12
+            ) {
+                labeledField("BP (mmHg)", text: $draft.vitals.bloodPressure)
+                labeledField("Heart rate (bpm)", text: $draft.vitals.heartRate)
+                labeledField("Resp. rate (/min)", text: $draft.vitals.respiratoryRate)
+                labeledField("Temp (°F)", text: $draft.vitals.temperature)
+                labeledField("SpO2 (%)", text: $draft.vitals.oxygenSaturation)
+                labeledField("Height (in)", text: $draft.vitals.heightInches)
+                labeledField("Weight (lb)", text: $draft.vitals.weightPounds)
+                labeledField("Head circ. (cm)", text: $draft.vitals.headCircumference)
+            }
+
+            if let bmi = draft.vitals.bmi {
+                Text("BMI \(String(format: "%.1f", bmi)), calculated from height and weight.")
+                    .font(.callout)
+            } else {
+                Text("BMI appears when height and weight are entered as numbers.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func labeledField(
         _ title: String,
         text: Binding<String>
@@ -1681,11 +1830,19 @@ private struct PracticeCaseEditor: View {
 
     private func editor(
         _ title: String,
+        hint: String? = nil,
         text: Binding<String>
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.headline)
+
+            if let hint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             TextEditor(text: text)
                 .scrollContentBackground(.hidden)
