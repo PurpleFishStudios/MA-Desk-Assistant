@@ -134,6 +134,9 @@ final class AssistantViewModel {
     var characterState: CharacterState = .idle
     var commandText = ""
     var responseText = "I'm here. The note stays as it is until you ask me to change it."
+    /// Home conversation, one thread per profile. In memory only: not saved
+    /// to UserDefaults or SwiftData, so it clears when the app quits.
+    var chatThreads = HomeChatThreads()
     var isQuietMode = false {
         // Quiet (and Sleep) mode silences timer alarms. Re-schedule running
         // timers so their pending notifications match the new setting.
@@ -1517,6 +1520,9 @@ struct ContentView: View {
     @State private var practiceNoteTask = false
     @State private var caseConversation = HomeCaseConversation()
     @State private var chatMemory = HomeConversationMemory()
+    /// The message sent for the turn that is still running. Shown as a
+    /// "you" bubble until `recordTurn` moves it into the thread.
+    @State private var pendingUserText: String?
     @State private var showCaseBrowser = false
     @State private var showVoiceSettings = false
     @State private var speech = HomeSpeech()
@@ -1675,7 +1681,12 @@ struct ContentView: View {
             }
         }
         .desktopMinSize(width: 900, height: 740)
-        .onAppear { homeVisible = true }
+        .onAppear {
+            homeVisible = true
+            // onDisappear clears the model's short memory. The thread itself
+            // lives on AssistantViewModel, so pick up its latest turn again.
+            restoreChatMemory()
+        }
         .onChange(of: speech.isListening) { _, listening in
             guard !isGenerating else { return }
             assistant.characterState = listening ? .listening : (assistant.isSleeping ? .sleeping : .idle)
@@ -1687,11 +1698,26 @@ struct ContentView: View {
             // Changing submission policy must never submit an utterance captured under the old policy.
             speech.stop()
         }
-        .onChange(of: assistant.activeProfileID) { _, _ in
+        .onChange(of: assistant.activeProfileID) { oldProfile, _ in
             speech.stop()
+            // A turn still running belongs to the profile that sent it. File it
+            // there as stopped before canceling, so it never shows up in the
+            // new profile's thread.
+            // Always as stopped: a reply that finished a moment before this
+            // ran was already blocked by the profile guard, so responseText
+            // may still be a placeholder like "One moment…".
+            if let pending = pendingUserText {
+                assistant.chatThreads.append(
+                    user: pending,
+                    reply: Self.profileSwitchStopMessage,
+                    profileID: oldProfile,
+                    stopped: true
+                )
+                pendingUserText = nil
+            }
             cancelGeneration()
             caseConversation.reset()
-            chatMemory.reset()
+            restoreChatMemory()
             showCaseBrowser = false
             assistant.commandText = ""
             assistant.responseText = "Switched profiles. I'm here when you are."
@@ -1881,35 +1907,56 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Label("Assistant response", systemImage: "text.bubble")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.65))
-                // Short replies show in full. Longer ones switch to a scrolling
-                // view with a soft fade at the bottom edge to hint there is more.
-                ViewThatFits(in: .vertical) {
-                    replyText
-                    ScrollView(.vertical) {
-                        replyText
-                            .padding(.top, 6)
-                            .padding(.bottom, 18)
+                HStack {
+                    Label("Conversation", systemImage: "bubble.left.and.bubble.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Spacer()
+                    if !chatTurns.isEmpty {
+                        Button("Clear chat") { clearHomeScreen() }
+                            .buttonStyle(.plain)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DeskTheme.accent)
+                            .accessibilityHint("Empties this profile's conversation. Practice cases are not changed.")
                     }
-                    .scrollIndicators(.visible)
-                    .mask(
-                        LinearGradient(
-                            // Soft fade at both edges so scrolled text never
-                            // looks sliced off under the label or at the bottom.
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.06),
-                                .init(color: .black, location: 0.85),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
                 }
-                .frame(maxHeight: maxReplyHeight)
+                // A short thread shows in full. A longer one switches to a
+                // scrolling view that follows the newest message, with a soft
+                // fade at the edges to hint there is more.
+                ScrollViewReader { reader in
+                    ViewThatFits(in: .vertical) {
+                        threadContent
+                        ScrollView(.vertical) {
+                            threadContent
+                                .padding(.top, 6)
+                                .padding(.bottom, 18)
+                        }
+                        .defaultScrollAnchor(.bottom)
+                        .scrollIndicators(.visible)
+                        .mask(
+                            LinearGradient(
+                                // Soft fade at both edges so scrolled text never
+                                // looks sliced off under the label or at the bottom.
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.06),
+                                    .init(color: .black, location: 0.85),
+                                    .init(color: .clear, location: 1)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+                    .frame(maxHeight: maxReplyHeight)
+                    // Keep the newest message in view whenever a turn is added,
+                    // a turn starts, or the live reply changes.
+                    .onChange(of: threadScrollKey) { _, _ in
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            reader.scrollTo(Self.threadBottomID, anchor: .bottom)
+                        }
+                    }
+                }
                 if chatMemory.style == .brief {
                     Text("Keeping it short for you. Not saved on a case.")
                         .font(.caption)
@@ -1919,6 +1966,11 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.55))
                 }
+                // Shown once here instead of at the end of every AI reply.
+                Label(LocalAIService.safetyNote, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(16)
             .frame(maxWidth: 620, alignment: .leading)
@@ -1992,14 +2044,107 @@ struct ContentView: View {
         assistant.tasks.contains { !$0.isComplete }
     }
 
-    /// The assistant's reply text, shared by the full and scrolling layouts.
-    private var replyText: some View {
-        Text(assistant.responseText)
+    // MARK: Conversation thread
+
+    private static let threadBottomID = "home-thread-bottom"
+
+    /// Finished turns for the profile at the desk.
+    private var chatTurns: [HomeChatTurn] {
+        assistant.chatThreads.turns(for: assistant.activeProfileID)
+    }
+
+    /// The reply area under the thread shows `responseText` live while a turn
+    /// runs, and for status messages that are not part of a turn (switched
+    /// profiles, microphone off, an eye tap). Once a turn is recorded its
+    /// reply is already the last bubble, so it isn't shown twice.
+    private var showsLiveReply: Bool {
+        if pendingUserText != nil { return true }
+        let live = assistant.responseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !live.isEmpty else { return false }
+        // Stored replies are trimmed (and very long ones shortened), so
+        // compare the same way or a long reply would show twice.
+        return HomeChatThreads.cleaned(live) != chatTurns.last?.reply
+    }
+
+    private static let profileSwitchStopMessage = "Stopped when you switched profiles. Nothing new was saved. If this was a note, check Practice Cases: a note is saved only if it is listed there."
+
+
+    /// Changes whenever the bottom of the thread changes.
+    private var threadScrollKey: String {
+        "\(chatTurns.last?.id.uuidString ?? "")|\(pendingUserText ?? "")|\(assistant.responseText.hashValue)"
+    }
+
+    /// Every bubble in order, shared by the full and scrolling layouts.
+    private var threadContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(chatTurns) { turn in
+                userBubble(turn.user)
+                replyBubble(turn.reply)
+            }
+            if let pending = pendingUserText {
+                userBubble(pending)
+            }
+            if showsLiveReply {
+                replyBubble(assistant.responseText)
+            }
+            Color.clear
+                .frame(height: 1)
+                .id(Self.threadBottomID)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func userBubble(_ text: String) -> some View {
+        HStack {
+            Spacer(minLength: 48)
+            Text(text)
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .foregroundStyle(.white)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    DeskTheme.selectedFill,
+                    in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
+                        .stroke(DeskTheme.accent.opacity(0.35), lineWidth: 1)
+                )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("You: \(text)")
+    }
+
+    private func replyBubble(_ text: String) -> some View {
+        Text(text)
             .font(.system(size: 16, weight: .regular, design: .rounded))
             .foregroundStyle(.white.opacity(0.9))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("MA Desk: \(text)")
+    }
+
+    /// Moves a finished turn into this profile's thread and into the model's
+    /// short memory. Callers have already checked that the reply belongs to
+    /// the profile that is active now.
+    private func recordTurn(user: String, reply: String) {
+        chatMemory.remember(user: user, assistant: reply)
+        assistant.chatThreads.append(user: user, reply: reply, profileID: assistant.activeProfileID)
+        pendingUserText = nil
+    }
+
+    /// Clears the model's short memory, then reloads the latest turn from the
+    /// active profile's thread so "make that shorter" still has something
+    /// to refer to after a profile switch or a trip to another page.
+    private func restoreChatMemory() {
+        chatMemory.reset()
+        if let last = HomeChatThreads.lastCompleted(chatTurns) {
+            chatMemory.remember(user: last.user, assistant: last.reply)
+        }
     }
 
     // MARK: Bottom input area
@@ -2291,9 +2436,16 @@ struct ContentView: View {
             return
         }
 
+        // Safety net: if the last turn ended on a path that didn't record
+        // it, keep it in the thread with the reply that was showing.
+        if let unfinished = pendingUserText {
+            recordTurn(user: unfinished, reply: assistant.responseText)
+        }
+        pendingUserText = input
+
         if assistant.isSleeping {
             assistant.submitCommand(cases: profileCases)
-            chatMemory.remember(user: input, assistant: assistant.responseText)
+            recordTurn(user: input, reply: assistant.responseText)
             return
         }
 
@@ -2393,12 +2545,15 @@ struct ContentView: View {
             generateReply(input)
         }
         if !isGenerating {
-            chatMemory.remember(user: input, assistant: assistant.responseText)
+            recordTurn(user: input, reply: assistant.responseText)
         }
     }
 
     private func clearHomeScreen() {
+        // Drop the running turn first so cancelGeneration doesn't file it.
+        pendingUserText = nil
         cancelGeneration()
+        assistant.chatThreads.clear(profileID: assistant.activeProfileID)
         chatMemory.finishNoteIntake()
         assistant.commandText = ""
         speech.stop()
@@ -2424,7 +2579,7 @@ struct ContentView: View {
     private func finishTurn(_ user: String, _ reply: String, state: CharacterState) {
         assistant.responseText = reply
         assistant.characterState = state
-        chatMemory.remember(user: user, assistant: reply)
+        recordTurn(user: user, reply: reply)
     }
 
     private func applyConversation(_ intent: HomeTurnIntent, user: String) {
@@ -2512,6 +2667,11 @@ struct ContentView: View {
         let profile = assistant.activeProfileID
         let earlierUser = chatMemory.lastUser
         let earlierReply = chatMemory.lastAssistant
+        // A few shortened turns before the previous one, from this profile only.
+        let earlierTurns = HomeChatThreads.earlierTurns(
+            assistant.chatThreads.turns(for: profile),
+            limit: 3
+        )
         let style = chatMemory.style
         let tasks = input.lowercased().contains("task") ? deskTaskContext() : "Not requested."
         let caseContext = revising
@@ -2536,6 +2696,7 @@ struct ContentView: View {
                     caseContext: caseContext,
                     earlierUser: earlierUser,
                     earlierReply: earlierReply,
+                    earlierTurns: earlierTurns,
                     style: style,
                     taskContext: tasks,
                     revising: revising,
@@ -2545,13 +2706,13 @@ struct ContentView: View {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 assistant.responseText = answer
                 assistant.characterState = .happy
-                chatMemory.remember(user: input, assistant: answer)
+                recordTurn(user: input, reply: answer)
             } catch is CancellationError {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 let stopped = "On-device reply stopped. Nothing was saved to a practice case."
                 assistant.responseText = stopped
                 assistant.characterState = .idle
-                chatMemory.remember(user: input, assistant: stopped)
+                recordTurn(user: input, reply: stopped)
             } catch {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 let failed = """
@@ -2561,7 +2722,7 @@ struct ContentView: View {
                 """
                 assistant.responseText = failed
                 assistant.characterState = .error
-                chatMemory.remember(user: input, assistant: failed)
+                recordTurn(user: input, reply: failed)
             }
         }
     }
@@ -2600,13 +2761,13 @@ struct ContentView: View {
                 let reply = answer + caseNote
                 assistant.responseText = reply
                 assistant.characterState = .idle
-                chatMemory.remember(user: user, assistant: reply)
+                recordTurn(user: user, reply: reply)
             } catch is CancellationError {
                 if requestID == id, assistant.activeProfileID == profile {
                     let stopped = "ICD-10-CM search canceled."
                     assistant.responseText = stopped
                     assistant.characterState = .idle
-                    chatMemory.remember(user: user, assistant: stopped)
+                    recordTurn(user: user, reply: stopped)
                 }
             } catch {
                 guard requestID == id,
@@ -2622,7 +2783,7 @@ struct ContentView: View {
                 """
                 assistant.responseText = failed
                 assistant.characterState = .error
-                chatMemory.remember(user: user, assistant: failed)
+                recordTurn(user: user, reply: failed)
             }
         }
     }
@@ -2673,13 +2834,13 @@ struct ContentView: View {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 assistant.responseText = message
                 assistant.characterState = .happy
-                chatMemory.remember(user: user, assistant: message)
+                recordTurn(user: user, reply: message)
             } catch is CancellationError {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 let stopped = "Stopped. Check Practice Cases before starting another draft. A note is saved only if it is listed there."
                 assistant.responseText = stopped
                 assistant.characterState = .idle
-                chatMemory.remember(user: user, assistant: stopped)
+                recordTurn(user: user, reply: stopped)
             } catch {
                 guard requestID == id, assistant.activeProfileID == profile else { return }
                 let failed = """
@@ -2690,7 +2851,7 @@ struct ContentView: View {
                 """
                 assistant.responseText = failed
                 assistant.characterState = .error
-                chatMemory.remember(user: user, assistant: failed)
+                recordTurn(user: user, reply: failed)
             }
         }
     }
@@ -2705,11 +2866,23 @@ struct ContentView: View {
         generationTask = nil
         isGenerating = false
         if active {
-            assistant.responseText = noteTask
-                ? "Stopped. Check Practice Cases before starting another draft. A note is saved only if it is listed there."
-                : "Generation stopped. Partial draft discarded."
+            let stopped = stoppedMessage(noteTask: noteTask)
+            assistant.responseText = stopped
             assistant.characterState = .idle
+            // Keep the stopped turn in the thread so the message isn't lost.
+            // Thread only: the model's short memory keeps the last real reply,
+            // the same as before this change.
+            if let pending = pendingUserText {
+                assistant.chatThreads.append(user: pending, reply: stopped, profileID: assistant.activeProfileID, stopped: true)
+                pendingUserText = nil
+            }
         }
+    }
+
+    private func stoppedMessage(noteTask: Bool) -> String {
+        noteTask
+            ? "Stopped. Check Practice Cases before starting another draft. A note is saved only if it is listed there."
+            : "Generation stopped. Partial draft discarded."
     }
 }
 

@@ -8,7 +8,8 @@
 //  earlier prompt in its transcript, so reusing one would carry the open
 //  case from one profile into another and would eventually overflow the
 //  model's context window. Home already passes the previous message and
-//  reply in each prompt, so no session memory is needed.
+//  reply, plus a few shortened earlier turns from the same profile's
+//  thread, in each prompt, so no session memory is needed.
 //
 
 import Foundation
@@ -72,6 +73,7 @@ final class LocalAIService {
         caseContext: String,
         earlierUser: String = "",
         earlierReply: String = "",
+        earlierTurns: [HomeChatTurn] = [],
         style: HomeReplyStyle = .usual,
         taskContext: String = "Not requested.",
         revising: Bool = false,
@@ -106,8 +108,11 @@ final class LocalAIService {
         \(length)
         \(focus)
         \(nameLine)
-        Be calm, warm, and precise. Notice what is already open. Offer one next step when they seem stuck.
+        Be calm, warm, and precise. Answer the new message first. Bring up the open case only when the new message is about the note or the case. Offer one next step when they seem stuck.
         Do not list commands unless they asked what you can do. Do not imitate a film character.
+
+        Earlier in this chat, oldest first, shortened. Use it only when the new message refers back to it:
+        \(HomeChatThreads.promptHistory(earlierTurns, removing: Self.safetyLine))
 
         Previous message:
         \(Self.promptText(earlierUser, limit: 500))
@@ -129,13 +134,16 @@ final class LocalAIService {
         if text.isEmpty {
             return "I didn't get a reply back. Nothing was saved."
         }
-        return """
-        \(text)
-
-        \(Self.safetyLine)
-        """
+        // The safety reminder is shown once under the Home conversation
+        // (`LocalAIService.safetyNote`), not repeated on every reply.
+        return text
     }
 
+    /// Shown once under the Home conversation card.
+    static let safetyNote = "Replies are practice material, not a diagnosis or a billing decision. A note changes only when you ask."
+
+    /// The footer older replies in this session may still end with. Still
+    /// stripped from prompt text so it is never fed back to the model.
     private static let safetyLine = "I have not changed the note. This is practice material, not a diagnosis or a billing decision."
 
     private static func promptText(_ text: String, limit: Int) -> String {
@@ -155,11 +163,12 @@ final class LocalAIService {
     private static let instructions = """
     You are MA Desk, a calm presence at the desk. You are warm and precise, like a trusted colleague who stays nearby.
     Speak in plain sentences. No slang, no catchphrases, and no film characters.
-    The app already chose which case and which tasks you can see. Use only that text.
-    If no case is open, say so gently and do not invent a note.
+    The app already chose which case and which tasks you can see. For the case and the tasks, use only that text.
+    General questions come first. If they ask what a term or abbreviation means, or how part of a SOAP note or a desk routine works, answer it directly in plain words, for example “HPI stands for History of Present Illness.” Do not mention the open case or a blank note in that answer. If you are not sure of a meaning, say so instead of guessing.
+    If they ask about the note or the case and no case is open, say so gently and do not invent a note.
     You cannot change a note, choose a diagnosis, choose a billing code, or mark a task complete.
     If they ask you to save or add something, tell them the sentence that does it, such as “Start a note” or “Add CPT 99213”, and do not claim it was saved.
-    If something is missing from the open note, name it kindly and offer to stay on that part.
+    When they ask about the note and something is missing from it, name it kindly and offer to stay on that part.
     The open case may include a template check that the app computed from the student SOAP template. Treat its lines as correct and do not count or grade the note yourself.
     When they ask how to improve the note, start with the MISSING lines, then the REVIEW lines, most important first. Name the section, then suggest the question they could ask the fictional patient to fill the gap.
     For an episodic visit, suggest questions that help rule the listed differential diagnoses in or out.
