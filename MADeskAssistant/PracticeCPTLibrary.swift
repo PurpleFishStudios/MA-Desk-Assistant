@@ -43,15 +43,21 @@ enum PracticeCPTLibrary {
         PracticeCPTCode(code: "99215", label: "Office visit, established patient, high complexity", group: "Office visit"),
         PracticeCPTCode(code: "99385", label: "Preventive visit, new patient, age 18–39", group: "Preventive visit"),
         PracticeCPTCode(code: "99386", label: "Preventive visit, new patient, age 40–64", group: "Preventive visit"),
+        PracticeCPTCode(code: "99387", label: "Preventive visit, new patient, age 65 and older", group: "Preventive visit"),
         PracticeCPTCode(code: "99395", label: "Preventive visit, established patient, age 18–39", group: "Preventive visit"),
         PracticeCPTCode(code: "99396", label: "Preventive visit, established patient, age 40–64", group: "Preventive visit"),
+        PracticeCPTCode(code: "99397", label: "Preventive visit, established patient, age 65 and older", group: "Preventive visit"),
         PracticeCPTCode(code: "36415", label: "Collection of venous blood by venipuncture", group: "Common procedures"),
         PracticeCPTCode(code: "81002", label: "Urinalysis, non-automated, without microscopy", group: "Common procedures"),
         PracticeCPTCode(code: "87880", label: "Strep A antigen test", group: "Common procedures"),
         PracticeCPTCode(code: "90471", label: "Immunization administration, first injection", group: "Common procedures"),
+        PracticeCPTCode(code: "90472", label: "Immunization administration, each additional vaccine", group: "Common procedures"),
         PracticeCPTCode(code: "96372", label: "Therapeutic injection, subcutaneous or intramuscular", group: "Common procedures"),
         PracticeCPTCode(code: "93000", label: "Electrocardiogram with interpretation and report", group: "Common procedures"),
-        PracticeCPTCode(code: "69210", label: "Removal of impacted cerumen, one ear", group: "Common procedures")
+        PracticeCPTCode(code: "69210", label: "Removal of impacted cerumen, one ear", group: "Common procedures"),
+        PracticeCPTCode(code: "90678", label: "RSV vaccine, preF, subunit, bivalent (Abrysvo)", group: "Vaccines"),
+        PracticeCPTCode(code: "90679", label: "RSV vaccine, preF, recombinant, adjuvanted (Arexvy)", group: "Vaccines"),
+        PracticeCPTCode(code: "90683", label: "RSV vaccine, mRNA (mResvia)", group: "Vaccines")
     ]
 
     static func code(_ value: String) -> PracticeCPTCode? {
