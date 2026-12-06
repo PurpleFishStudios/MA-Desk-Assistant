@@ -84,10 +84,36 @@ struct AppShellView: View {
         }
         #endif
 
+        #if os(macOS)
+        // Mac (Figma): separate glass capsules with cyan icons, then the
+        // profile avatar, in one item so they share spacing and alignment.
+        // The system's shared toolbar background is hidden so the capsules
+        // are not wrapped in one big pill.
+        ToolbarItem(placement: .primaryAction) {
+            HStack(spacing: 8) {
+                ForEach(toolbarSections) { section in
+                    Button {
+                        selectedSection = section
+                    } label: {
+                        Label(Self.toolTitle(for: section), systemImage: section.systemImage)
+                    }
+                    .buttonStyle(DeskToolButtonStyle(isSelected: selectedSection == section))
+                    .help(section.title)
+                }
+
+                if isHome {
+                    ProfileMenuButton(assistant: assistant, onManageProfiles: {
+                        selectedSection = .settings
+                    })
+                    .padding(.leading, 4)
+                }
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
+        #else
         ToolbarItemGroup(placement: .primaryAction) {
-            #if os(iOS)
             if horizontalSizeClass == .compact {
-                // Narrow iPad windows: tools fold into one menu.
+                // iPhone and narrow iPad windows: tools fold into one menu.
                 Menu {
                     toolButtons
                 } label: {
@@ -96,9 +122,6 @@ struct AppShellView: View {
             } else {
                 toolButtons
             }
-            #else
-            toolButtons
-            #endif
         }
 
         // Home only: the active profile, shown as initials in the top-right
@@ -110,6 +133,12 @@ struct AppShellView: View {
                 })
             }
         }
+        #endif
+    }
+
+    /// Short toolbar labels (Figma): "Dictation" rather than "Dictation Test".
+    private static func toolTitle(for section: AppSection) -> String {
+        section == .dictation ? "Dictation" : section.title
     }
 
     @ViewBuilder
@@ -159,11 +188,7 @@ struct AppShellView: View {
             TasksView(assistant: assistant)
 
         case .timers:
-            PlaceholderScreen(
-                title: "Timers",
-                systemImage: "timer",
-                message: "Your timer history and controls will go here next."
-            )
+            TimersView(assistant: assistant)
 
         case .plants:
             // Temporary: the Plants slot hosts the Face Lab for testing expressions.
@@ -220,4 +245,23 @@ struct PlaceholderScreen: View {
 
 #Preview {
     AppShellView()
+}
+
+/// Mac toolbar tool button (Figma "Button / Tool"): glass capsule, cyan
+/// icon, white label. Highlighted while that section is open.
+private struct DeskToolButtonStyle: ButtonStyle {
+    var isSelected: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let active = isSelected || configuration.isPressed
+        configuration.label
+            .labelStyle(DeskWidgetLabelStyle())
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(active ? DeskTheme.selectedFill : DeskTheme.cardFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(active ? DeskTheme.accent.opacity(0.6) : DeskTheme.cardStroke))
+            .contentShape(Capsule())
+    }
 }

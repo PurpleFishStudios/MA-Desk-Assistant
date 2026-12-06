@@ -32,7 +32,8 @@ struct DictationTestView: View {
 
                 GroupBox("Microphone — local English recognition") {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
+                        // Wraps onto a second line on iPhone instead of running off-screen.
+                        DeskWrapStack(spacing: 10) {
                             Button("Enable Hey Computer") { startVoice(armed: true) }
                                 .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                                 .disabled(locked)
@@ -107,7 +108,7 @@ struct DictationTestView: View {
 
                 GroupBox("Existing WhisperKit audio-file test") {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
+                        DeskWrapStack(spacing: 10) {
                             Button("Prepare English Test Model") {
                                 Task { await dictation.prepare() }
                             }
@@ -135,7 +136,7 @@ struct DictationTestView: View {
                     .disabled(locked)
                 Text("Editing is locked while listening so partial recognition cannot overwrite your typing. Stop the microphone before correcting text.")
                     .font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 10) {
+                DeskWrapStack(spacing: 10) {
                     Button("Generate SOAP Preview") { summarize() }
                         .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                         .disabled(locked || soap.isBusy || dictation.transcript.isEmpty)

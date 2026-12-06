@@ -153,9 +153,29 @@ extension View {
     }
 
     /// Centered content column with the same width and padding as Home.
+    /// iPhone (compact width) uses 20-point padding so content gets more room.
     func deskColumn(maxWidth: CGFloat = DeskTheme.contentMaxWidth) -> some View {
-        self
-            .padding(DeskTheme.screenPadding)
+        modifier(DeskColumnModifier(maxWidth: maxWidth))
+    }
+}
+
+private struct DeskColumnModifier: ViewModifier {
+    var maxWidth: CGFloat
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private var padding: CGFloat {
+        #if os(iOS)
+        return horizontalSizeClass == .compact ? 20 : DeskTheme.screenPadding
+        #else
+        return DeskTheme.screenPadding
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
             .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
     }
@@ -164,10 +184,23 @@ extension View {
 // MARK: - Components
 
 /// Screen title row: large rounded title, optional subtitle, glowing icon.
+/// On iPhone (Figma) the icon is hidden so long titles keep their room;
+/// the tab bar already shows which section is open.
 struct DeskScreenHeader: View {
     let title: String
     var subtitle: String? = nil
     var systemImage: String? = nil
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private var isCompact: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
@@ -184,7 +217,7 @@ struct DeskScreenHeader: View {
 
             Spacer(minLength: 12)
 
-            if let systemImage {
+            if let systemImage, !isCompact {
                 Image(systemName: systemImage)
                     .font(.largeTitle.weight(.semibold))
                     .foregroundStyle(DeskTheme.accent)
@@ -306,6 +339,63 @@ struct DeskSearchField: View {
         .frame(height: 44)
         .background(DeskTheme.cardFill, in: Capsule())
         .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
+    }
+}
+
+/// Lays out buttons left to right and wraps them onto the next line when
+/// they do not fit (for example, button rows on iPhone). Children keep
+/// their natural size, so use it for buttons and badges, not Spacers.
+struct DeskWrapStack: Layout {
+    var spacing: CGFloat = 10
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let needed = x == 0 ? size.width : x + spacing + size.width
+            if x > 0 && needed > maxWidth {
+                y += rowHeight + lineSpacing
+                x = size.width
+                rowHeight = size.height
+            } else {
+                x = needed
+                rowHeight = max(rowHeight, size.height)
+            }
+            widest = max(widest, x)
+        }
+
+        let width = maxWidth.isFinite ? min(widest, maxWidth) : widest
+        return CGSize(width: width, height: subviews.isEmpty ? 0 : y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let needed = x == 0 ? size.width : x + spacing + size.width
+            if x > 0 && needed > bounds.width {
+                y += rowHeight + lineSpacing
+                x = 0
+                rowHeight = 0
+            }
+            let originX = x == 0 ? 0 : x + spacing
+            subview.place(
+                at: CGPoint(x: bounds.minX + originX, y: bounds.minY + y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(size)
+            )
+            x = originX + size.width
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 

@@ -92,7 +92,8 @@ struct TasksView: View {
     // MARK: Selection controls (glass capsule buttons)
 
     private var taskSelectionControls: some View {
-        HStack(spacing: 10) {
+        // Wraps onto a second line on iPhone while selecting several tasks.
+        DeskWrapStack(spacing: 10) {
             Button(isSelectingTasks ? "Done Selecting" : "Select Multiple") {
                 isSelectingTasks.toggle()
                 if !isSelectingTasks { selectedTaskIDs.removeAll() }
@@ -112,8 +113,6 @@ struct TasksView: View {
                 .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
                 .disabled(selectedTaskIDs.isEmpty)
             }
-
-            Spacer()
         }
     }
 

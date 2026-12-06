@@ -4,6 +4,12 @@
 //
 //  Uses the on-device Apple language model. Questions stay on this Mac.
 //
+//  Each reply uses a fresh LanguageModelSession. A session keeps every
+//  earlier prompt in its transcript, so reusing one would carry the open
+//  case from one profile into another and would eventually overflow the
+//  model's context window. Home already passes the previous message and
+//  reply in each prompt, so no session memory is needed.
+//
 
 import Foundation
 import FoundationModels
@@ -14,8 +20,16 @@ import Observation
 final class LocalAIService {
     var isLoading = false
     private(set) var statusMessage = "Checking the on-device model."
-    private var session: LanguageModelSession?
     private let model = SystemLanguageModel.default
+
+    /// True once the model was found available. Stays false while it is
+    /// unavailable, so the next call checks again.
+    private var isPrepared = false
+
+    /// An empty, prewarmed session waiting for the next reply. It holds no
+    /// transcript, so it is safe to hand to any profile. Used once, then
+    /// cleared.
+    private var warmSession: LanguageModelSession?
 
     var isAvailable: Bool {
         if case .available = model.availability { return true }
@@ -23,18 +37,34 @@ final class LocalAIService {
     }
 
     func prepareIfNeeded() async {
-        guard session == nil else { return }
+        guard !isPrepared else { return }
         isLoading = true
         defer { isLoading = false }
         switch model.availability {
         case .available:
-            session = LanguageModelSession(model: model, instructions: Self.instructions)
-            session?.prewarm()
+            isPrepared = true
+            let session = makeSession()
+            session.prewarm()
+            warmSession = session
             statusMessage = "On-device Apple model is ready. It answers questions that are not desk commands. Text stays on this Mac."
         case .unavailable(let reason):
-            session = nil
+            isPrepared = false
+            warmSession = nil
             statusMessage = Self.message(for: reason)
         }
+    }
+
+    /// Returns a session with an empty transcript for exactly one reply.
+    private func freshSession() -> LanguageModelSession {
+        if let session = warmSession {
+            warmSession = nil
+            return session
+        }
+        return makeSession()
+    }
+
+    private func makeSession() -> LanguageModelSession {
+        LanguageModelSession(model: model, instructions: Self.instructions)
     }
 
     func reply(
@@ -48,13 +78,14 @@ final class LocalAIService {
         personName: String = ""
     ) async throws -> String {
         await prepareIfNeeded()
-        guard let session else {
+        guard isPrepared else {
             return """
             \(statusMessage)
 
             Note, ICD-10, and CPT commands still work. Nothing was saved to a practice case.
             """
         }
+        let session = freshSession()
         let length: String
         switch style {
         case .brief:

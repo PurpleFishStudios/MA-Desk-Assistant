@@ -124,13 +124,21 @@ struct SettingsClinicView: View {
 
     // MARK: Profile row
 
+    /// Figma: each profile shows the same initials avatar as the top-right
+    /// profile button. The active profile shows its status dot and an
+    /// "Active" badge instead of a Use button.
     private func profileRow(_ profile: DeskProfile) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "person.crop.circle")
-                .foregroundStyle(DeskTheme.accent)
-                .accessibilityHidden(true)
+        let isActive = profile.displayName == assistant.selectedUser
+        return HStack(spacing: 10) {
+            ProfileAvatar(
+                name: profile.displayName,
+                colorSeed: profile.id,
+                // Only the active profile has a live status; others show none.
+                statusColor: isActive ? assistant.statusColor : .clear
+            )
             Text(profile.displayName)
-            if profile.displayName == assistant.selectedUser {
+                .lineLimit(1)
+            if isActive {
                 Text("Active")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(DeskTheme.accent)
@@ -138,9 +146,11 @@ struct SettingsClinicView: View {
                     .padding(.vertical, 3)
                     .background(DeskTheme.selectedFill, in: Capsule())
             }
-            Spacer()
-            Button("Use") { assistant.selectedUser = profile.displayName }
-                .buttonStyle(DeskCapsuleButtonStyle())
+            Spacer(minLength: 8)
+            if !isActive {
+                Button("Use") { assistant.selectedUser = profile.displayName }
+                    .buttonStyle(DeskCapsuleButtonStyle())
+            }
             Button("Remove", role: .destructive) {
                 assistant.removeProfile(profile)
             }
@@ -150,6 +160,8 @@ struct SettingsClinicView: View {
         .padding(.vertical, 6)
         .padding(.horizontal, 12)
         .background(DeskTheme.cardFill.opacity(0.6), in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(isActive ? "\(profile.displayName), active profile" : profile.displayName)
     }
 
     // MARK: Glass text field with its action inside

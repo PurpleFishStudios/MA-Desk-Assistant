@@ -92,6 +92,21 @@ struct DeskProfile: Identifiable, Hashable, Codable {
     }
 }
 
+/// One countdown. In-memory only; use fictional labels (e.g. "Room 2").
+struct DeskTimer: Identifiable, Equatable {
+    let id = UUID()
+    var label: String
+    /// Full length in seconds (grows when time is added).
+    var duration: Int
+    var remaining: Int
+    var isPaused = false
+    var isFinished = false
+    /// When a running timer reaches zero. The countdown is worked out from
+    /// this, so it stays correct even if the app was in the background.
+    /// nil while paused or finished.
+    var endDate: Date? = nil
+}
+
 @Observable
 final class AssistantViewModel {
     private let tasksStorageKeyPrefix = "maDeskAssistant.tasks."
@@ -119,11 +134,19 @@ final class AssistantViewModel {
     var characterState: CharacterState = .idle
     var commandText = ""
     var responseText = "I'm here. The note stays as it is until you ask me to change it."
-    var isQuietMode = false
+    var isQuietMode = false {
+        // Quiet (and Sleep) mode silences timer alarms. Re-schedule running
+        // timers so their pending notifications match the new setting.
+        didSet {
+            if oldValue != isQuietMode { refreshTimerAlerts() }
+        }
+    }
     var isSleeping = false
     var tasks: [DeskTask] = []
-    var timerRemaining = 0
-    var isTimerRunning = false
+    /// Named countdowns (Timers page, Home widget, voice). Not saved between
+    /// launches, the same as the single timer before.
+    var timers: [DeskTimer] = []
+    @ObservationIgnored private var lastOriginalCommand = ""
     var eyeColorName = "Cyan"
     var profiles: [DeskProfile] = DeskProfile.load()
 
@@ -182,6 +205,8 @@ final class AssistantViewModel {
         characterState = .thinking
         responseText = "Thinking..."
 
+        // Original wording, so a timer name keeps its capital letters.
+        lastOriginalCommand = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
         commandText = ""
         handleCommand(command, cases: cases, onUnrecognized: onUnrecognized)
     }
@@ -235,8 +260,11 @@ final class AssistantViewModel {
             cancelTimer()
 
         } else if command.contains("timer") {
-            let minutes = extractMinutes(from: command) ?? 5
-            startTimer(minutes: minutes)
+            // "set a 45 second timer", "2 minutes 30 seconds", and
+            // "… for nebulizer room 2" (the part after "for" names it).
+            let seconds = extractTimerSeconds(from: command) ?? 5 * 60
+            let wording = lastOriginalCommand.lowercased() == command ? lastOriginalCommand : command
+            startTimer(seconds: seconds, label: extractTimerLabel(from: wording))
 
         } else if command.contains("water") && (command.contains("plant") || command.contains("pothos") || command.contains("snake plant")) {
             plantResponse()
@@ -297,7 +325,8 @@ final class AssistantViewModel {
 
         ⏱️ Timers & Utilities:
         • “Set a [X] minute timer” (e.g. “Set a 15 minute timer”)
-        • “Cancel timer”
+        • “Set a 45 second timer for nebulizer room 2”
+        • “Cancel timer” (cancels the one ending soonest)
         • “What time is it?”
 
         🤖 Assistant Controls:
@@ -595,42 +624,290 @@ final class AssistantViewModel {
         return nil
     }
 
-    func startTimer(minutes: Int) {
-        timer?.invalidate()
-        timerRemaining = minutes * 60
-        isTimerRunning = true
-        responseText = "Timer set for \(minutes) minute\(minutes == 1 ? "" : "s"). I'll let you know."
-        characterState = .happy
+    // MARK: Timers (several, named)
 
+    static let maxTimers = 8
+    /// Longest timer: 4 hours, the same limit the voice command used.
+    static let maxTimerSeconds = 4 * 60 * 60
+
+    /// Timers still counting (running or paused), not finished ones.
+    var activeTimers: [DeskTimer] {
+        timers.filter { !$0.isFinished }
+    }
+
+    /// True while any timer is counting. Drives the Home widget.
+    var isTimerRunning: Bool {
+        !activeTimers.isEmpty
+    }
+
+    /// The timer that will finish first (running ones before paused ones).
+    var soonestTimer: DeskTimer? {
+        activeTimers.min { lhs, rhs in
+            if lhs.isPaused != rhs.isPaused { return !lhs.isPaused }
+            return lhs.remaining < rhs.remaining
+        }
+    }
+
+    var timerRemaining: Int { soonestTimer?.remaining ?? 0 }
+    var isTimerPaused: Bool { soonestTimer?.isPaused ?? false }
+
+    func startTimer(minutes: Int) {
+        startTimer(seconds: minutes * 60, label: nil)
+    }
+
+    func startTimer(seconds: Int, label: String? = nil) {
+        guard activeTimers.count < Self.maxTimers else {
+            responseText = "You already have \(Self.maxTimers) timers running. Cancel one first."
+            characterState = .alert
+            return
+        }
+        let length = min(max(seconds, 1), Self.maxTimerSeconds)
+        let trimmed = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? "Timer \(timers.count + 1)" : String(trimmed.prefix(40))
+        var newTimer = DeskTimer(label: name, duration: length, remaining: length)
+        newTimer.endDate = Date().addingTimeInterval(TimeInterval(length))
+        timers.append(newTimer)
+        DeskTimerAlerts.requestPermissionIfNeeded()
+        DeskTimerAlerts.scheduleFinish(id: newTimer.id, label: name, inSeconds: length, silent: isQuietMode)
+        responseText = "\(name) set for \(Self.spokenLength(length)). I'll let you know."
+        characterState = .happy
+        startTickingIfNeeded()
+    }
+
+    /// One shared ticker counts every running timer down once per second.
+    private func startTickingIfNeeded() {
+        guard timer == nil, timers.contains(where: { !$0.isPaused && !$0.isFinished }) else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] activeTimer in
             guard let self else {
                 activeTimer.invalidate()
                 return
             }
-            if self.timerRemaining > 0 {
-                self.timerRemaining -= 1
-            } else {
-                activeTimer.invalidate()
-                self.isTimerRunning = false
-                self.responseText = "The timer is finished."
-                self.characterState = .alert
-            }
+            self.tickTimers()
         }
     }
 
-    func cancelTimer() {
-        timer?.invalidate()
-        timer = nil
-        timerRemaining = 0
-        isTimerRunning = false
-        responseText = "Timer cancelled. I'm still here."
+    private func tickTimers() {
+        var finished: [String] = []
+        let now = Date()
+        for index in timers.indices where !timers[index].isPaused && !timers[index].isFinished {
+            guard let endDate = timers[index].endDate else { continue }
+            let left = max(0, Int(endDate.timeIntervalSince(now).rounded(.up)))
+            timers[index].remaining = left
+            if left == 0 {
+                timers[index].isFinished = true
+                timers[index].endDate = nil
+                finished.append(timers[index].label)
+            }
+        }
+        if !finished.isEmpty {
+            responseText = "\(finished.joined(separator: " and ")) \(finished.count == 1 ? "is" : "are") done."
+            characterState = .alert
+            if !isQuietMode {
+                DeskTimerAlerts.playFinishSoundIfActive()
+            }
+        }
+        stopTickingIfIdle()
+    }
+
+    private func stopTickingIfIdle() {
+        if !timers.contains(where: { !$0.isPaused && !$0.isFinished }) {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    func pauseTimer(id: DeskTimer.ID) {
+        guard let index = timers.firstIndex(where: { $0.id == id }), !timers[index].isFinished else { return }
+        if let endDate = timers[index].endDate {
+            timers[index].remaining = max(1, Int(endDate.timeIntervalSinceNow.rounded(.up)))
+        }
+        timers[index].endDate = nil
+        timers[index].isPaused = true
+        DeskTimerAlerts.cancelFinish(id: id)
+        responseText = "\(timers[index].label) paused at \(Self.clock(timers[index].remaining))."
         characterState = .idle
+        stopTickingIfIdle()
+    }
+
+    func resumeTimer(id: DeskTimer.ID) {
+        guard let index = timers.firstIndex(where: { $0.id == id }), !timers[index].isFinished else { return }
+        timers[index].isPaused = false
+        timers[index].endDate = Date().addingTimeInterval(TimeInterval(timers[index].remaining))
+        DeskTimerAlerts.scheduleFinish(id: id, label: timers[index].label, inSeconds: timers[index].remaining, silent: isQuietMode)
+        responseText = "\(timers[index].label) resumed."
+        startTickingIfNeeded()
+    }
+
+    /// Adds or removes time. Adding time to a finished timer starts it again.
+    func adjustTimer(id: DeskTimer.ID, bySeconds delta: Int) {
+        guard let index = timers.firstIndex(where: { $0.id == id }) else { return }
+        // Bring the count up to date before changing it.
+        if let endDate = timers[index].endDate {
+            timers[index].remaining = max(0, Int(endDate.timeIntervalSinceNow.rounded(.up)))
+        }
+        let updated = min(max(timers[index].remaining + delta, 0), Self.maxTimerSeconds)
+        timers[index].remaining = updated
+        // Keep the ring sensible: the full length is never less than what is left.
+        timers[index].duration = max(timers[index].duration, updated, 1)
+
+        if updated > 0 && timers[index].isFinished {
+            timers[index].isFinished = false
+            timers[index].isPaused = false
+            timers[index].duration = updated
+        } else if updated == 0 && !timers[index].isFinished {
+            timers[index].isFinished = true
+            timers[index].isPaused = false
+            timers[index].endDate = nil
+            DeskTimerAlerts.cancelFinish(id: id)
+            responseText = "\(timers[index].label) is done."
+            characterState = .alert
+        }
+
+        if !timers[index].isFinished && !timers[index].isPaused {
+            timers[index].endDate = Date().addingTimeInterval(TimeInterval(updated))
+            DeskTimerAlerts.scheduleFinish(id: id, label: timers[index].label, inSeconds: updated, silent: isQuietMode)
+        }
+        startTickingIfNeeded()
+        stopTickingIfIdle()
+    }
+
+    func renameTimer(id: DeskTimer.ID, to newLabel: String) {
+        let trimmed = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = timers.firstIndex(where: { $0.id == id }) else { return }
+        timers[index].label = String(trimmed.prefix(40))
+        // Keep the pending notification's title in step with the new name.
+        if let endDate = timers[index].endDate, !timers[index].isPaused, !timers[index].isFinished {
+            DeskTimerAlerts.scheduleFinish(
+                id: id,
+                label: timers[index].label,
+                inSeconds: max(1, Int(endDate.timeIntervalSinceNow.rounded(.up))),
+                silent: isQuietMode
+            )
+        }
+    }
+
+    /// Re-schedules every running timer's notification (used when Quiet
+    /// mode changes, so the sound setting applies to timers already running).
+    private func refreshTimerAlerts() {
+        for item in timers where !item.isPaused && !item.isFinished {
+            guard let endDate = item.endDate else { continue }
+            DeskTimerAlerts.scheduleFinish(
+                id: item.id,
+                label: item.label,
+                inSeconds: max(1, Int(endDate.timeIntervalSinceNow.rounded(.up))),
+                silent: isQuietMode
+            )
+        }
+    }
+
+    func cancelTimer(id: DeskTimer.ID) {
+        guard let index = timers.firstIndex(where: { $0.id == id }) else { return }
+        let label = timers[index].label
+        let wasFinished = timers[index].isFinished
+        timers.remove(at: index)
+        DeskTimerAlerts.cancelFinish(id: id)
+        stopTickingIfIdle()
+        if !wasFinished {
+            let left = activeTimers.count
+            responseText = "Cancelled \(label). " + (left == 0 ? "I'm still here." : "\(left) still running.")
+            characterState = .idle
+        }
+    }
+
+    /// Voice "cancel timer": cancels the timer that would finish first.
+    func cancelTimer() {
+        guard let next = soonestTimer else {
+            responseText = "There's no timer running."
+            characterState = .idle
+            return
+        }
+        cancelTimer(id: next.id)
+    }
+
+    func clearFinishedTimers() {
+        timers.removeAll { $0.isFinished }
     }
 
     func formattedTimer() -> String {
-        let minutes = timerRemaining / 60
-        let seconds = timerRemaining % 60
-        return String(format: "%02d:%02d", minutes, seconds)
+        Self.clock(timerRemaining)
+    }
+
+    /// 1:05:00, 4:30, or 0:45.
+    static func clock(_ seconds: Int) -> String {
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        let secs = seconds % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%d:%02d", minutes, secs)
+    }
+
+    /// "5 minutes", "45 seconds", "2 minutes 30 seconds".
+    static func spokenLength(_ seconds: Int) -> String {
+        let minutes = seconds / 60
+        let secs = seconds % 60
+        var parts: [String] = []
+        if minutes > 0 { parts.append("\(minutes) minute\(minutes == 1 ? "" : "s")") }
+        if secs > 0 { parts.append("\(secs) second\(secs == 1 ? "" : "s")") }
+        return parts.isEmpty ? "0 seconds" : parts.joined(separator: " ")
+    }
+
+    /// Reads lengths like "45 seconds", "2 minutes 30 seconds", "1 hour",
+    /// "10 min", or a bare number (minutes, as before). Lowercased input.
+    func extractTimerSeconds(from command: String) -> Int? {
+        let words = command
+            .replacingOccurrences(of: ",", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .split(separator: " ")
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        var total = 0
+        var foundUnit = false
+        for (index, word) in words.enumerated() {
+            guard let value = Int(word), value > 0 else { continue }
+            let unit = index + 1 < words.count ? words[index + 1] : ""
+            if unit.hasPrefix("sec") {
+                total += value
+                foundUnit = true
+            } else if unit.hasPrefix("min") {
+                total += value * 60
+                foundUnit = true
+            } else if unit.hasPrefix("hour") || unit == "hr" || unit == "hrs" {
+                total += value * 3600
+                foundUnit = true
+            }
+        }
+        if foundUnit, total > 0 {
+            return min(total, Self.maxTimerSeconds)
+        }
+        return extractMinutes(from: command).map { $0 * 60 }
+    }
+
+    /// The timer's name: the words after "called", "named", "labeled", or
+    /// the last "for" ("… timer for nebulizer room 2"). Ignored when that
+    /// part is really a length ("timer for 5 minutes").
+    func extractTimerLabel(from original: String) -> String? {
+        let lower = original.lowercased()
+        var start: String.Index?
+        for marker in [" called ", " named ", " labeled ", " labelled "] {
+            if let range = lower.range(of: marker) {
+                start = range.upperBound
+                break
+            }
+        }
+        if start == nil, let range = lower.range(of: " for ", options: .backwards) {
+            start = range.upperBound
+        }
+        guard let start else { return nil }
+        let label = String(original[start...])
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let check = label.lowercased()
+        guard !label.isEmpty,
+              !(label.first?.isNumber ?? false),
+              !check.contains("minute"), !check.contains("second"),
+              !check.contains("hour"), !check.hasPrefix("min"), !check.hasPrefix("sec")
+        else { return nil }
+        return String(label.prefix(40))
     }
 
     func toggleTask(_ task: DeskTask) {
@@ -1272,27 +1549,56 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
 
                 // Figma guide: the face and greeting sit centered in the open
-                // space. Bubbles (reply, open note, timer, tasks) appear below
-                // the greeting only when they have something to show.
+                // space. Bubbles (reply, open note) appear below the greeting
+                // only when they have something to show. Task and timer
+                // widgets pop in beside the eyes on wide screens (Mac, iPad)
+                // and stack under the greeting on iPhone.
                 GeometryReader { proxy in
+                    let sideWidgets = proxy.size.width >= Self.sideWidgetMinWidth
                     ScrollView(.vertical) {
                         VStack(spacing: 22) {
-                            CharacterView(
-                                state: assistant.characterState,
-                                tint: DeskEyeColor.color(named: assistant.eyeColorName),
-                                voiceLevel: speech.isListening ? speech.inputLevel : 0
-                            ) {
-                                assistant.characterState = .listening
-                                if let title = caseConversation.currentTitle {
-                                    assistant.responseText = "I'm with you. The open note is \(title). Ask what's missing, or tell me what to add. I won't change it unless you ask."
-                                } else {
-                                    assistant.responseText = "I'm with you. Nothing is open yet, so I won't save a sentence until you start a note or choose a case."
+                            // 220 + 12 + 280 (face) + 12 + 220 = 744 pt, plus 56 pt of
+                            // padding, fits the 820 pt minimum width below.
+                            HStack(alignment: .center, spacing: 12) {
+                                if sideWidgets {
+                                    ZStack {
+                                        if hasOpenTasks {
+                                            taskPanel
+                                                .transition(.scale(scale: 0.8, anchor: .trailing).combined(with: .opacity))
+                                        }
+                                    }
+                                    .frame(width: Self.sideWidgetWidth)
+                                }
+
+                                CharacterView(
+                                    state: assistant.characterState,
+                                    tint: DeskEyeColor.color(named: assistant.eyeColorName),
+                                    voiceLevel: speech.isListening ? speech.inputLevel : 0
+                                ) {
+                                    assistant.characterState = .listening
+                                    if let title = caseConversation.currentTitle {
+                                        assistant.responseText = "I'm with you. The open note is \(title). Ask what's missing, or tell me what to add. I won't change it unless you ask."
+                                    } else {
+                                        assistant.responseText = "I'm with you. Nothing is open yet, so I won't save a sentence until you start a note or choose a case."
+                                    }
+                                }
+                                    // Figma: about 64-point eyes on Home (the face is drawn
+                                    // at 82 points, so scale it to roughly 80%).
+                                    .scaleEffect(0.8)
+                                    .frame(height: 120)
+
+                                if sideWidgets {
+                                    ZStack {
+                                        if assistant.isTimerRunning {
+                                            timerPanel
+                                                .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
+                                        }
+                                    }
+                                    .frame(width: Self.sideWidgetWidth)
                                 }
                             }
-                                // Figma: about 64-point eyes on Home (the face is drawn
-                                // at 82 points, so scale it to roughly 80%).
-                                .scaleEffect(0.8)
-                                .frame(height: 120)
+                            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.isTimerRunning)
+                            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: hasOpenTasks)
 
                             VStack(spacing: 6) {
                                 Text(assistant.greeting)
@@ -1309,7 +1615,10 @@ struct ContentView: View {
 
                             // Long replies scroll inside their bubble (up to ~40% of the
                             // open space) so the face and greeting stay in view.
-                            homeBubbles(maxReplyHeight: max(160, proxy.size.height * 0.4))
+                            homeBubbles(
+                                maxReplyHeight: max(160, proxy.size.height * 0.4),
+                                stackWidgets: !sideWidgets
+                            )
                                 .padding(.top, 8)
                         }
                         .padding(.horizontal, 28)
@@ -1329,7 +1638,10 @@ struct ContentView: View {
                             stops: [
                                 .init(color: .clear, location: 0),
                                 .init(color: .black, location: min(1, 28 / max(proxy.size.height, 1))),
-                                .init(color: .black, location: 1)
+                                // Soft fade at the bottom too, so content never looks
+                                // sliced flat above the input bar.
+                                .init(color: .black, location: max(0, 1 - 24 / max(proxy.size.height, 1))),
+                                .init(color: .clear, location: 1)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -1511,33 +1823,63 @@ struct ContentView: View {
         }
     }
 
+    /// Timer widget: pops in only while a timer runs. Shows the one ending
+    /// soonest; the Timers page lists them all.
     private var timerPanel: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "timer")
-                .font(.title2)
-                .foregroundStyle(.yellow)
-
-            Text(assistant.formattedTimer())
-                .font(.system(size: 34, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white)
-
-            Button("Cancel Timer") {
-                assistant.cancelTimer()
+        let next = assistant.soonestTimer
+        let others = max(assistant.activeTimers.count - 1, 0)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(next?.label ?? "Timer", systemImage: "timer")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .labelStyle(DeskWidgetLabelStyle())
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if others > 0 {
+                    Text("+\(others) more")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
             }
-            .buttonStyle(.bordered)
-            .tint(.red)
+
+            Text(assistant.isTimerPaused ? "\(assistant.formattedTimer()) · paused" : assistant.formattedTimer())
+                .font(.system(size: assistant.isTimerPaused ? 24 : 32, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(DeskTheme.accent)
+                .accessibilityLabel("\(next?.label ?? "Timer"), \(assistant.formattedTimer()) remaining")
+
+            if let next {
+                Button("Cancel") {
+                    assistant.cancelTimer(id: next.id)
+                }
+                .buttonStyle(DeskCapsuleButtonStyle(tint: DeskTheme.warning))
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .deskCard(padding: 0)
     }
 
     // MARK: Home bubbles (Figma: shown only when in use)
 
-    /// Reply, open note, timer, tasks, and the optional case browser, stacked
-    /// under the greeting. Each one only appears when it has content.
-    private func homeBubbles(maxReplyHeight: CGFloat) -> some View {
+    /// Reply, open note, and the optional case browser, stacked under the
+    /// greeting. Each one only appears when it has content. On narrow screens
+    /// (`stackWidgets`) the timer and task widgets stack here too, first.
+    private func homeBubbles(maxReplyHeight: CGFloat, stackWidgets: Bool) -> some View {
         VStack(spacing: 14) {
+            if stackWidgets && assistant.isTimerRunning {
+                timerPanel
+                    .frame(maxWidth: 620)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+
+            if stackWidgets && hasOpenTasks {
+                taskPanel
+                    .frame(maxWidth: 620)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 Label("Assistant response", systemImage: "text.bubble")
                     .font(.caption.weight(.semibold))
@@ -1618,16 +1960,6 @@ struct ContentView: View {
                     .frame(maxWidth: 790, alignment: .center)
             }
 
-            if assistant.isTimerRunning {
-                timerPanel
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
-            }
-
-            if assistant.tasks.contains(where: { !$0.isComplete }) {
-                taskPanel
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
-            }
-
             DisclosureGroup("Browse cases — optional exact-text controls", isExpanded: $showCaseBrowser) {
                 HomeCaseRecallView(activeProfileID: assistant.activeProfileID) { answer in
                     cancelGeneration()
@@ -1641,10 +1973,23 @@ struct ContentView: View {
             }
             .foregroundStyle(.white.opacity(0.6))
             .font(.callout)
+            // Mac: no blue keyboard-focus box around the disclosure arrow.
+            .focusEffectDisabled()
             .frame(maxWidth: 790)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.isTimerRunning)
         .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.tasks.filter { !$0.isComplete }.count)
+    }
+
+    // MARK: Home widgets (Figma: "Bubble / Side widget")
+
+    /// Window width at which the task and timer widgets sit beside the eyes
+    /// instead of stacking under the greeting.
+    private static let sideWidgetMinWidth: CGFloat = 820
+    private static let sideWidgetWidth: CGFloat = 220
+
+    private var hasOpenTasks: Bool {
+        assistant.tasks.contains { !$0.isComplete }
     }
 
     /// The assistant's reply text, shared by the full and scrolling layouts.
@@ -1700,6 +2045,12 @@ struct ContentView: View {
     private var voiceSettings: some View {
         DisclosureGroup(isExpanded: $showVoiceSettings) {
             VStack(alignment: .leading, spacing: 8) {
+                // Full status here, since the label above is cut to one line.
+                Text("Status: \(speech.status)")
+                    .font(.caption)
+                    .foregroundStyle(DeskTheme.accent.opacity(0.9))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
                 Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.85))
@@ -1842,49 +2193,52 @@ struct ContentView: View {
         .frame(maxWidth: 680)
     }
 
+    /// Task widget: pops in only while there are unfinished tasks. Shows the
+    /// first three; the Tasks page has the full list.
     private var taskPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let open = assistant.tasks.filter { !$0.isComplete }
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Tasks", systemImage: "checklist")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-
-                Spacer()
-
-                Text("\(assistant.tasks.filter { !$0.isComplete }.count) remaining")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .labelStyle(DeskWidgetLabelStyle())
+
+                Spacer(minLength: 8)
+
+                Text("\(open.count) left")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.55))
             }
 
-            Divider()
-                .overlay(.white.opacity(0.15))
-
-            if assistant.tasks.allSatisfy({ $0.isComplete }) {
-                Text("No tasks yet.")
-                    .foregroundStyle(.white.opacity(0.6))
-            } else {
-                ForEach(assistant.tasks.filter { !$0.isComplete }) { task in
-                    Button {
-                        assistant.toggleTask(task)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(task.isComplete ? .green : .white.opacity(0.65))
-
-                            Text(task.title)
-                                .strikethrough(task.isComplete)
-                                .foregroundStyle(task.isComplete ? .white.opacity(0.40) : .white)
-
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
+            ForEach(open.prefix(3)) { task in
+                Button {
+                    assistant.toggleTask(task)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "circle")
+                            .foregroundStyle(.white.opacity(0.65))
+                        Text(task.title)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mark \(task.title) done")
+            }
+
+            if open.count > 3 {
+                Text("+\(open.count - 3) more on the Tasks page")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
             }
         }
-        .padding(18)
-        .frame(maxWidth: 790, alignment: .leading)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .deskCard(padding: 0)
     }
 
@@ -2355,6 +2709,17 @@ struct ContentView: View {
                 ? "Stopped. Check Practice Cases before starting another draft. A note is saved only if it is listed there."
                 : "Generation stopped. Partial draft discarded."
             assistant.characterState = .idle
+        }
+    }
+}
+
+/// Small widget label: cyan icon, muted text (Figma: side widget header).
+struct DeskWidgetLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon
+                .foregroundStyle(DeskTheme.accent)
+            configuration.title
         }
     }
 }
