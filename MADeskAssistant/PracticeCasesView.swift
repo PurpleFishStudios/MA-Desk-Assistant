@@ -132,6 +132,7 @@ private struct PracticeCaseDraft: Equatable {
 struct PracticeCasesView: View {
     let activeProfileID: String
     let activeProfileName: String
+    @Binding var requestedNoteID: PersistentIdentifier?
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \PracticeCase.updatedAt, order: .reverse) private var cases: [PracticeCase]
     @State private var searchText = ""
@@ -197,7 +198,7 @@ struct PracticeCasesView: View {
     }
 
     private var selectedCase: PracticeCase? {
-        cases.first { $0.persistentModelID == selectedCaseID }
+        profileCases.first { $0.persistentModelID == selectedCaseID }
     }
 
     var body: some View {
@@ -235,6 +236,18 @@ struct PracticeCasesView: View {
                     }
                 }
             }
+        }
+        .onChange(of: requestedNoteID, initial: true) { _, requested in
+            guard let requested else { return }
+            requestedNoteID = nil
+            guard profileCases.contains(where: { $0.persistentModelID == requested }) else {
+                errorMessage = "This note is no longer available in this profile."
+                return
+            }
+            searchText = ""
+            isSelecting = false
+            selectedForDeletion.removeAll()
+            selectedCaseID = requested
         }
         .confirmationDialog(
             "Permanently delete \(pendingDeletionIDs.count) fictional case\(pendingDeletionIDs.count == 1 ? "" : "s")?",
@@ -290,6 +303,8 @@ struct PracticeCasesView: View {
 
     /// Header, search, selection controls, and the case list. Shown as the
     /// left column on iPad and Mac, and as the whole screen on iPhone.
+    @State private var showingEncounter = false
+
     private var casesList: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
@@ -312,6 +327,18 @@ struct PracticeCasesView: View {
                 .buttonStyle(DeskCapsuleButtonStyle(prominent: true))
                 .help("New fictional case")
             }
+
+            Button {
+                showingEncounter = true
+            } label: {
+                Label("Student Encounter", systemImage: "text.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DeskCapsuleButtonStyle(prominent: false))
+            .sheet(isPresented: $showingEncounter) {
+                StudentEncounterView().id(normalizedProfileID)
+            }
+            .onChange(of: normalizedProfileID) { showingEncounter = false }
 
             TextField("Search fake ID or note text", text: $searchText)
                 .textFieldStyle(DeskGlassTextFieldStyle())

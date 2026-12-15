@@ -1,6 +1,10 @@
 import SwiftUI
+import SwiftData
 
 struct AppShellView: View {
+    @State private var requestedNoteID: PersistentIdentifier?
+    @State private var showingChat = false
+    @State private var returnSection: AppSection = .home
     @State private var dictation = DeskDictationModule()
     @State private var selectedSection: AppSection? = .home
     @State private var assistant = AssistantViewModel()
@@ -35,6 +39,7 @@ struct AppShellView: View {
                 // iPhone and iPad (Figma): floating tab bar for Cases, Tasks,
                 // ICD-10, CPT, and Ask (Home). Screens scroll and pin their
                 // bottom bars above it automatically.
+                .navigationBarBackButtonHidden(isHome && horizontalSizeClass == .compact)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DeskTabBar(selection: $selectedSection)
                 }
@@ -49,6 +54,8 @@ struct AppShellView: View {
             await localAI.prepareIfNeeded()
         }
         .onChange(of: assistant.activeProfileID) { _, _ in
+            assistant.returnNoteID = nil
+            requestedNoteID = nil
             dictation.discard()
         }
 
@@ -62,6 +69,21 @@ struct AppShellView: View {
 
     @ToolbarContentBuilder
     private var shellToolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                if selectedSection == .chat {
+                    selectedSection = returnSection
+                } else if isHome {
+                    selectedSection = .chat
+                } else {
+                    showingChat.toggle()
+                }
+            } label: {
+                Label(selectedSection == .chat || showingChat ? "Close chat" : "AI Chat",
+                      systemImage: selectedSection == .chat || showingChat ? "xmark" : AppSection.chat.systemImage)
+            }
+            .help(selectedSection == .chat || showingChat ? "Close chat" : "AI Chat")
+        }
         // Mac only: on iPhone and iPad the "Ask" tab in the tab bar is the
         // way back Home, so a second Home button would be redundant.
         #if os(macOS)
@@ -76,7 +98,7 @@ struct AppShellView: View {
                     } icon: {
                         DeskMiniEyes(size: 12)
                     }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.titleAndIcon)
                 }
                 .help("Back to Home")
                 .accessibilityLabel("Home")
@@ -101,7 +123,7 @@ struct AppShellView: View {
                     .help(section.title)
                 }
 
-                if isHome {
+                if isHome || selectedSection == .chat {
                     ProfileMenuButton(assistant: assistant, onManageProfiles: {
                         selectedSection = .settings
                     })
@@ -111,22 +133,33 @@ struct AppShellView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         #else
-        ToolbarItemGroup(placement: .primaryAction) {
-            if horizontalSizeClass == .compact {
-                // iPhone and narrow iPad windows: tools fold into one menu.
+        if horizontalSizeClass == .compact && isHome {
+            ToolbarItem(placement: .topBarLeading) {
                 Menu {
-                    toolButtons
+                    ForEach(AppSection.allCases.filter { $0 != .home }) { section in
+                        Button(section.title, systemImage: section.systemImage) {
+                            selectedSection = section
+                        }
+                    }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label("Sections", systemImage: "sidebar.left")
                 }
-            } else {
-                toolButtons
+            }
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if horizontalSizeClass == .compact {
+                    Menu { toolButtons } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }
+                } else {
+                    toolButtons
+                }
             }
         }
 
         // Home only: the active profile, shown as initials in the top-right
         // corner. Tap it to see who is active and switch profiles.
-        if isHome {
+        if isHome || selectedSection == .chat {
             ToolbarItem(placement: .primaryAction) {
                 ProfileMenuButton(assistant: assistant, onManageProfiles: {
                     selectedSection = .settings
@@ -158,30 +191,56 @@ struct AppShellView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        switch selectedSection ?? .home {
-        case .home:
-            // Home already draws its own background and styling.
-            // The dock buttons on Home open sections through this closure.
-            ContentView(assistant: assistant, ai: localAI, onOpen: { section in
-                selectedSection = section
-            })
-
-        default:
-            themedSectionView
-                .deskScreen()
+        let full = selectedSection == .chat
+        let panel = showingChat && !isHome && !full
+        ZStack(alignment: .trailing) {
+            if !isHome && !full {
+                themedSectionView.deskScreen()
+            }
+            // Keep the same view identity while expanding a running conversation.
+            if isHome || full || panel {
+                ContentView(assistant: assistant, ai: localAI, onOpen: { section in
+                    showingChat = false
+                    selectedSection = section
+                }, onOpenNote: { id in
+                    assistant.returnNoteID = id
+                    requestedNoteID = id
+                    showingChat = false
+                    selectedSection = .practiceCases
+                }, chatOnly: full || panel, isPanel: panel, resizeChat: {
+                    showingChat = full
+                    selectedSection = full ? returnSection : .chat
+                })
+                .frame(maxWidth: panel ? 420 : .infinity)
+                .background(DeskTheme.backgroundColors[0])
+                .overlay(alignment: .leading) {
+                    if panel { Divider() }
+                }
+                .shadow(color: .black.opacity(panel ? 0.32 : 0), radius: 16)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .onChange(of: selectedSection) { old, new in
+            if new == .chat {
+                returnSection = old ?? .home
+                showingChat = false
+            } else if new == nil || new == .home {
+                showingChat = false
+            }
         }
     }
 
     @ViewBuilder
     private var themedSectionView: some View {
         switch selectedSection ?? .home {
-        case .home:
+        case .home, .chat:
             EmptyView()
 
         case .practiceCases:
             PracticeCasesView(
                 activeProfileID: assistant.activeProfileID,
-                activeProfileName: assistant.selectedUser
+                activeProfileName: assistant.selectedUser,
+                requestedNoteID: $requestedNoteID
             )
 
         case .tasks:

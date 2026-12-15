@@ -32,6 +32,9 @@ struct ExpressionLabView: View {
 
     private let entries: [Entry] = [
         Entry(state: .idle, name: "Resting", kaomoji: "(◕ ◕)", trigger: "Default; blinks and glances"),
+        Entry(state: .hearts, name: "Heart eyes", kaomoji: "♥ ♥", trigger: "“Heart eyes” or 😍"),
+        Entry(state: .refusal, name: "Refusal", kaomoji: "● ●", trigger: "“Open the pod bay doors”"),
+        Entry(state: .humming, name: "Humming", kaomoji: "♫", trigger: "“Hum Daisy Bell” or “Hum Ievan Polkka”"),
         Entry(state: .happy, name: "Joy", kaomoji: "(^‿^) ヽ(^▽^)/", trigger: "“happy face”, “^^”, “^o^”"),
         Entry(state: .cute, name: "Cute", kaomoji: "(UωU)", trigger: "“uwu”, “cute face”"),
         Entry(state: .thinking, name: "Thinking", kaomoji: "(• •)", trigger: "While the AI works, “thinking face”"),

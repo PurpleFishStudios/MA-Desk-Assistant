@@ -193,6 +193,7 @@ enum PracticeNoteChatRouter {
 
     /// "Start a note" with no visit yet. The next message should become the note.
     static func isWaitingStart(_ input: String) -> Bool {
+        if requestsNewCase(input) { return true }
         guard case .start(let narrative)? = action(for: input) else { return false }
         let raw = narrative.raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         return raw.isEmpty
@@ -455,6 +456,15 @@ enum PracticeNoteChatRouter {
             return cleaned
         }
         return nil
+    }
+
+    private static func requestsNewCase(_ input: String) -> Bool {
+        // Only a standalone request enters intake. Named cases still use lookup.
+        let request = stripLead(input.lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))
+        return ["start a case", "start a new case", "let's start a case", "let's start a new case",
+            "lets start a case", "lets start a new case"].contains(request)
     }
 
     private static func stripLead(_ text: String) -> String {

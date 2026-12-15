@@ -2,6 +2,7 @@ import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
     case home
+    case chat
     case tasks
     case timers
     case plants
@@ -16,6 +17,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .chat: return "AI Chat"
         case .home: return "Home"
         case .tasks: return "Tasks"
         case .timers: return "Timers"
@@ -31,6 +33,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .chat: return "bubble.left.and.bubble.right"
         case .home: return "house.fill"
         case .tasks: return "checklist"
         case .timers: return "timer"

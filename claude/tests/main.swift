@@ -1,0 +1,22 @@
+import Foundation
+
+let notes = "• Cough. Denies fever.\r\n\n2. Medicare annual wellness. Swollen left foot. Advised elevation."
+let split = StudentEncounter.split(notes, batch: true)
+precondition(split.count == 2)
+precondition(StudentEncounter.split(notes, batch: false) == [notes])
+precondition(StudentEncounter.split(" • \n  ", batch: true).isEmpty)
+let first = StudentEncounter(split[0])
+let second = StudentEncounter(split[1])
+precondition(first.terms == ["R05.9"] && first.instructions.isEmpty && first.services.isEmpty)
+precondition(second.terms == ["R22.42"] && second.instructions == "Advised elevation.")
+precondition(second.services.count == 2 && second.services.allSatisfy { $0.contains("Only") })
+let exam = StudentEncounter("62 year old female here for a complete physical. Exam was normal. Getting RSV vaccine and labs.")
+precondition(exam.terms == ["Z00.00"])
+precondition(exam.services.map { String($0.prefix(5)) } == ["99386", "99396"])
+precondition(exam.review.count == 3)
+precondition(StudentEncounter("Cough. Denies cough. Possible fever.").terms.isEmpty)
+precondition(StudentEncounter("Reviewed previous labs. No complaints.").discussion == "Reviewed previous labs.")
+precondition(StudentEncounter("Labs ordered.").services.isEmpty)
+precondition(StudentEncounter("Annual physical without abnormal findings.").terms == ["Z00.00"])
+precondition(StudentEncounter("Cough, labs ordered.").terms == ["R05.9"])
+print("Student encounter checks passed")

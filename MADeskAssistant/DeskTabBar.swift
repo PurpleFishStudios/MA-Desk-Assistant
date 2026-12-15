@@ -20,28 +20,44 @@ struct DeskTabBar: View {
         HStack(spacing: 0) {
             ForEach(tabs) { tab in
                 tabButton(for: tab) {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 19))
-                        .frame(height: 24)
+                    let selectedCase = tab == .practiceCases && selection == tab
+                    Image(selectedCase ? "Selected-practiceCases" : "Tab-\(tab.rawValue)")
+                        .renderingMode(.template)
                 }
             }
 
             tabButton(for: .home) {
-                DeskMiniEyes(size: 11, glow: (selection ?? .home) == .home)
-                    .frame(height: 24)
+                HStack(spacing: 5) {
+                    tabEye
+                    tabEye
+                }
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 64)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(DeskTheme.cardFill, in: Capsule())
+        .padding(.horizontal, 10)
+        .frame(height: 70)
+        .background {
+            Capsule().fill(.ultraThinMaterial).opacity(0.45)
+            Capsule()
+                .fill(DeskTheme.cardFill)
+                .shadow(color: .black.opacity(0.4), radius: 12, x: 0, y: 8)
+        }
         .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
-        .shadow(color: .black.opacity(0.4), radius: 20, x: 0, y: 8)
         .frame(maxWidth: 460)
         .padding(.horizontal, 20)
         .padding(.top, 6)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
+    }
+
+    private var tabEye: some View {
+        ZStack {
+            Image("TabEllipse").offset(x: -1.2).blendMode(.screen)
+            Image("TabEllipse1").offset(x: 1.2).blendMode(.screen)
+            Image("TabEllipse2")
+                .shadow(color: DeskTheme.accent.opacity(0.55), radius: 2)
+        }
+        .frame(width: 11, height: 11)
+        .accessibilityHidden(true)
     }
 
     private func tabButton<Icon: View>(
@@ -52,14 +68,14 @@ struct DeskTabBar: View {
         return Button {
             selection = section
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 5) {
                 icon()
                 Text(Self.shortTitle(for: section))
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? DeskTheme.accent : DeskTheme.mutedText)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(isSelected ? DeskTheme.accent : DeskTheme.secondaryText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -79,7 +95,7 @@ struct DeskTabBar: View {
 }
 
 /// Two small white eyes with the pink/blue fringe. Used as the Home button
-/// in the tab bar and the top bar (Figma: "Mini eyes").
+/// in the top bar (Figma: "Mini eyes").
 struct DeskMiniEyes: View {
     var size: CGFloat = 11
     var glow: Bool = true

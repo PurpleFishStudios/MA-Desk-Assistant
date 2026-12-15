@@ -32,6 +32,7 @@ enum DeskTheme {
     /// Light blue used for code numbers (CPT/ICD) so they read as data, not buttons.
     /// Figma: color/text/code (#73CCFF).
     static let codeText = Color(red: 0.45, green: 0.80, blue: 1.0)
+    static let secondaryText = Color(red: 143 / 255, green: 178 / 255, blue: 198 / 255)
     /// Quiet captions and metadata. Figma: color/text/muted (#6F8EA6).
     static let mutedText = Color(red: 0.435, green: 0.557, blue: 0.651)
 

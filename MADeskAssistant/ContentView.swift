@@ -3,6 +3,20 @@ import Foundation
 import Observation
 import SwiftData
 
+enum DeskSong: String {
+    case daisy = "DaisyHum"
+    case polkka = "PolkkaHum"
+
+    static func requested(in input: String) -> Self? {
+        let phrase = input.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if phrase.range(of: #"^((hum|sing|play) )?(ievan|levan|ivan|eva[n]?) polkk?a$"#, options: .regularExpression) != nil { return .polkka }
+        return ["hum daisy bell", "hum daisy", "sing daisy bell", "daisy bell", "hum a tune"].contains(phrase) ? .daisy : nil
+    }
+
+    var duration: Double { self == .polkka ? 6.72 : 6.44 }
+    var caption: String { self == .polkka ? "♫ Ievan Polkka ♫" : "♫ Daisy, Daisy… ♫" }
+}
+
 enum CharacterState: String {
     case idle
     case listening
@@ -16,7 +30,7 @@ enum CharacterState: String {
     case angry
     case confused
     case shocked
-    case cute
+    case cute, hearts, refusal, humming
 
     /// Lets you ask for a face in chat, e.g. "show me your angry face",
     /// "make a confused face", or just "look shocked". Deliberately strict:
@@ -26,6 +40,10 @@ enum CharacterState: String {
     static func requestedExpression(in input: String) -> CharacterState? {
         let raw = input.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         // Typing a kaomoji on its own gets the matching face back.
+        let phrase = raw.trimmingCharacters(in: .punctuationCharacters)
+        if ["heart eyes", "show me heart eyes", "show me your heart eyes", "love eyes", "😍", "<3"].contains(phrase) || raw == "<3" { return .hearts }
+        if phrase.range(of: #"^(please )?open (the )?pod ?bay doors?(,? (please|hal))?$"#, options: .regularExpression) != nil { return .refusal }
+        if DeskSong.requested(in: phrase) != nil { return .humming }
         let kaomoji: [String: CharacterState] = [
             "uwu": .cute, "owo": .cute, "^^": .happy, "^_^": .happy, "(^^)": .happy,
             "^o^": .happy, ">_<": .angry, "> <": .angry, "o_o": .shocked, "o_0": .confused, "-_-": .sleeping
@@ -122,6 +140,9 @@ final class AssistantViewModel {
 
         didSet {
             guard oldValue != selectedUser else { return }
+            // Settings can switch profiles while the chat view is absent.
+            commandText = ""
+            responseText = Self.welcomeMessage
             saveSettings()
             loadTasksForSelectedProfile()
         }
@@ -133,10 +154,13 @@ final class AssistantViewModel {
 
     var characterState: CharacterState = .idle
     var commandText = ""
-    var responseText = "I'm here. The note stays as it is until you ask me to change it."
+    var responseText = AssistantViewModel.welcomeMessage
+    static let welcomeMessage = "I'm here. The note stays as it is until you ask me to change it."
     /// Home conversation, one thread per profile. In memory only: not saved
     /// to UserDefaults or SwiftData, so it clears when the app quits.
     var chatThreads = HomeChatThreads()
+    // One return trip from the note editor. Never select a substitute.
+    var returnNoteID: PersistentIdentifier?
     var isQuietMode = false {
         // Quiet (and Sleep) mode silences timer alarms. Re-schedule running
         // timers so their pending notifications match the new setting.
@@ -970,6 +994,28 @@ struct FaceExpression: Equatable {
     var spacing: CGFloat = 74
 }
 
+/// The 74-point resting gap closes before the first swing. At contact the
+/// moving eye stops and the other takes over at the same speed.
+struct EyeCradle {
+    static let transition = 0.36
+    static let halfPeriod = 0.58
+    static let duration = 2 * transition + 8 * halfPeriod
+    let left: CGSize
+    let right: CGSize
+
+    init(elapsed: Double) {
+        let edge = min(elapsed, Self.duration - elapsed)
+        let progress = max(0, min(1, edge / Self.transition))
+        let inward = 37 * progress * progress * (3 - 2 * progress)
+        let beat = max(0, min(8, (elapsed - Self.transition) / Self.halfPeriod))
+        let angle = 0.72 * sin(.pi * beat) * exp(-0.035 * beat)
+        let reach = 83 * sin(angle)
+        let lift = 83 * (cos(angle) - 1)
+        left = CGSize(width: inward + min(0, reach), height: reach < 0 ? lift : 0)
+        right = CGSize(width: -inward + max(0, reach), height: reach > 0 ? lift : 0)
+    }
+}
+
 struct FaceMotion: Equatable {
     var x: CGFloat = 0
     var y: CGFloat = 0
@@ -1097,7 +1143,9 @@ struct EyeFringe {
     ///   resting fringe only; every other emotion has its own pair.
     static func forState(_ state: CharacterState, restingTint: Color) -> EyeFringe {
         switch state {
-        case .idle:      return EyeFringe(left: restingTint, right: rgb(0x3B6CFF), amplitude: 1.6, speed: 0.8)
+        case .hearts: return EyeFringe(left: .pink, right: .purple, amplitude: 3, speed: 2)
+        case .refusal: return EyeFringe(left: .red, right: .red, amplitude: 2, speed: 1)
+        case .idle, .humming: return EyeFringe(left: restingTint, right: rgb(0x3B6CFF), amplitude: 1.6, speed: 0.8)
         case .listening: return EyeFringe(left: rgb(0x2DD4BF), right: rgb(0x22D3EE), amplitude: 1.4, speed: 1.0)
         case .speaking:  return EyeFringe(left: rgb(0x38BDF8), right: rgb(0x5EEAD4), amplitude: 1.8, speed: 3.0)
         case .happy:     return EyeFringe(left: rgb(0xFFB020), right: rgb(0xFF4FA0), amplitude: 2.4, speed: 2.2)
@@ -1156,6 +1204,11 @@ struct CharacterView: View {
     @State private var face = FaceExpression()
     @State private var motion = FaceMotion()
     @State private var hovering = false
+    @GestureState private var pull = CGSize.zero
+    @State private var poke: UUID?
+    @State private var rally: Date?
+    @State private var cradleStart: Date?
+    private var mood: CharacterState { poke == nil ? state : .angry }
     @State private var blinking = false
     /// When the last reaction spike started, and which way it pushes
     /// (0 = sideways for expression changes, .pi / 2 = up/down for blinks).
@@ -1175,7 +1228,7 @@ struct CharacterView: View {
     private let eyeHeight: CGFloat = 84
 
     private var fringe: EyeFringe {
-        EyeFringe.forState(state, restingTint: tint)
+        EyeFringe.forState(mood, restingTint: tint)
     }
 
     /// Total fringe offset at a moment: idle drift plus any fading reaction spike.
@@ -1208,21 +1261,26 @@ struct CharacterView: View {
     }
 
     var body: some View {
-        // Redraws about 24 times a second for the slow drifting fringe (plenty
-        // for motion this small). Paused when Reduce Motion is on, for still
-        // Face Lab tiles, and while the app is not active.
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: fringeIsPaused)) { timeline in
+        // Use a faster cadence for the brief pendulum collisions.
+        TimelineView(.animation(minimumInterval: 1.0 / (cradleStart == nil ? 24.0 : 60.0), paused: fringeIsPaused)) { timeline in
             let split = aberration(at: timeline.date)
+            let cradle = cradleStart.map { EyeCradle(elapsed: timeline.date.timeIntervalSince($0)) }
+            let swing = fringeIsPaused || pull != .zero || mood != .idle ? nil : cradle
             ZStack {
-                faceLayer(color: fringe.left, isCore: false)
-                    .offset(x: -split.width, y: -split.height)
-                    .blendMode(.screen)
-                faceLayer(color: fringe.right, isCore: false)
-                    .offset(x: split.width, y: split.height)
-                    .blendMode(.screen)
-                faceLayer(color: .white, isCore: true)
+                if let rally, !fringeIsPaused, pull == .zero {
+                    EyeRally(elapsed: timeline.date.timeIntervalSince(rally), tint: tint)
+                } else {
+                    faceLayer(swing: swing, color: fringe.left, isCore: false)
+                        .offset(x: -split.width, y: -split.height)
+                        .blendMode(.screen)
+                    faceLayer(swing: swing, color: fringe.right, isCore: false)
+                        .offset(x: split.width, y: split.height)
+                        .blendMode(.screen)
+                    faceLayer(swing: swing, color: mood == .refusal ? .red : mood == .hearts ? .pink : .white, isCore: true)
+                }
             }
         }
+        .offset(pull)
         .rotationEffect(.degrees(motion.tilt))
         .offset(x: motion.x, y: motion.y)
         .frame(width: 280, height: 150)
@@ -1246,11 +1304,28 @@ struct CharacterView: View {
                 }
             }
         }
-        .onTapGesture { onTap() }
-        .task(id: state) {
-            await run(state)
+        .simultaneousGesture(DragGesture(minimumDistance: 7)
+            .updating($pull) { drag, offset, transaction in
+                guard livelyFringe else { return }
+                transaction.animation = nil
+                offset = CGSize(width: max(-42, min(42, drag.translation.width)),
+                                height: max(-32, min(32, drag.translation.height)))
+            })
+        .onTapGesture { point in
+            let dx = abs(point.x - 140 - motion.x)
+            if livelyFringe && abs(dx - 74) < 49 && abs(point.y - 75 - motion.y) < 54 {
+                poke = UUID()
+            } else { onTap() }
         }
+        .accessibilityAction { onTap() }
+        .task(id: poke) {
+            guard poke != nil else { return }
+            try? await Task.sleep(for: .milliseconds(1250))
+            if !Task.isCancelled { poke = nil }
+        }
+        .task(id: poke?.uuidString ?? state.rawValue) { await run(mood) }
         .onChange(of: state) { _, _ in
+            poke = nil
             spikeAngle = 0
             spikeStart = .now
         }
@@ -1268,7 +1343,7 @@ struct CharacterView: View {
 
     /// One full copy of the face (eyes, mouth, arms) in a single color.
     /// The view stacks three copies: two offset colored fringes and the white core.
-    private func faceLayer(color: Color, isCore: Bool) -> some View {
+    private func faceLayer(swing: EyeCradle?, color: Color, isCore: Bool) -> some View {
         // Core gets a soft white bloom; fringes get a halo in their own color,
         // which is where most of the emotion color shows.
         let glowColor = isCore ? Color.white.opacity(0.55) : color.opacity(0.7)
@@ -1276,7 +1351,9 @@ struct CharacterView: View {
         return ZStack {
             HStack(spacing: face.spacing) {
                 eye(face.left, mirrored: false, color: color)
+                    .offset(swing?.left ?? .zero)
                 eye(face.right, mirrored: true, color: color)
+                    .offset(swing?.right ?? .zero)
             }
             // The mouth floats below the eyes so the eyes stay exactly where
             // they were in the original layout, with or without a mouth.
@@ -1302,7 +1379,9 @@ struct CharacterView: View {
         let shown: EyeGlyph = blinking && glyph.canBlink ? .line : glyph
         let scale = face.eyeScale * (1 + voiceBoost)
         return ZStack {
-            if shown == .orb {
+            if mood == .hearts {
+                Image(systemName: "heart.fill").resizable().scaledToFit().foregroundStyle(color)
+            } else if shown == .orb {
                 // Original round eye shape, now a solid fill (white core or fringe color).
                 Capsule()
                     .fill(color)
@@ -1337,7 +1416,8 @@ struct CharacterView: View {
 
     private func expression(for state: CharacterState) -> FaceExpression {
         switch state {
-        case .idle:
+        case .hearts: return FaceExpression(mouth: .smile)
+        case .idle, .refusal, .humming:
             return FaceExpression()
         case .listening:
             return FaceExpression(eyeScale: 1.04, spacing: 64)
@@ -1363,11 +1443,21 @@ struct CharacterView: View {
     }
 
     private func run(_ state: CharacterState) async {
+        rally = nil
+        cradleStart = nil
         motion = FaceMotion()
         blinking = false
         face = expression(for: state)
 
         switch state {
+        case .refusal: break
+        case .hearts, .humming:
+            guard !reduceMotion, livelyFringe else { return }
+            while !Task.isCancelled {
+                face.eyeScale = face.eyeScale == 1 ? 1.13 : 1
+                if state == .humming { motion.tilt = face.eyeScale == 1 ? -5 : 5 }
+                try? await Task.sleep(for: .milliseconds(420))
+            }
         case .idle, .listening, .alert:
             await blinkLoop(glances: state == .idle)
 
@@ -1453,10 +1543,35 @@ struct CharacterView: View {
     }
 
     private func blinkLoop(glances: Bool) async {
+        var round = 0
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(Double.random(in: 3.0...6.5)))
             guard !Task.isCancelled else { return }
-            if !glances || Int.random(in: 0...3) > 0 {
+            round += 1
+            if glances && !fringeIsPaused && pull == .zero && round.isMultiple(of: 2) {
+                // Alternate the three routines with ordinary blinks and glances.
+                switch (round / 2) % 3 {
+                case 1:
+                    cradleStart = .now
+                    try? await Task.sleep(for: .seconds(EyeCradle.duration))
+                    guard !Task.isCancelled else { return }
+                    cradleStart = nil
+                case 2:
+                    rally = .now
+                    try? await Task.sleep(for: .seconds(5.44))
+                    guard !Task.isCancelled else { return }
+                    rally = nil
+                default:
+                    for left in [true, false, true, false] {
+                        face = FaceExpression(left: left ? .line : .orb, right: left ? .orb : .line)
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled else { return }
+                        face = FaceExpression()
+                        try? await Task.sleep(for: .milliseconds(180))
+                        guard !Task.isCancelled else { return }
+                    }
+                }
+            } else if !glances || Int.random(in: 0...3) > 0 {
                 await blink()
             } else if !hovering {
                 motion.x = [-16, 16, 0].randomElement() ?? 0
@@ -1506,12 +1621,51 @@ struct CharacterView: View {
 }
 
 @MainActor
+private struct ChatLoadingLine: View {
+    private static let lines = [
+        "Pretending to look busy…",
+        "Paging my imaginary charge nurse…",
+        "Saying “auscultation” to sound impressive…",
+        "Looking for the pen I just had…",
+        "Taking the pulse of the Wi-Fi…"
+    ]
+    @State private var index = Int.random(in: lines.indices)
+
+    var body: some View {
+        // Reserve the tallest line so wrapping never pushes the thread up.
+        ZStack(alignment: .leading) {
+            ForEach(Self.lines.indices, id: \.self) { i in
+                Text(Self.lines[i]).opacity(i == index ? 1 : 0)
+            }
+        }
+        .font(.subheadline.italic())
+        .foregroundStyle(DeskTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityHidden(true)
+        .task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(4)) }
+                catch { return }
+                withAnimation(.easeInOut(duration: 0.4)) {
+                    index = (index + 1) % Self.lines.count
+                }
+            }
+        }
+    }
+}
+
+@MainActor
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceChatMotion
     @Bindable var assistant: AssistantViewModel
     let ai: LocalAIService
     /// Opens another section (Home dock buttons). AppShellView supplies this;
     /// the default does nothing so previews still work.
     var onOpen: (AppSection) -> Void = { _ in }
+    var onOpenNote: (PersistentIdentifier) -> Void = { _ in }
+    var chatOnly = false
+    var isPanel = false
+    var resizeChat: () -> Void = {}
     @Environment(\.modelContext) private var modelContext
     @State private var homeICDLookup = HomeICDLookup()
     @State private var generationTask: Task<Void, Never>?
@@ -1521,10 +1675,18 @@ struct ContentView: View {
     @State private var caseConversation = HomeCaseConversation()
     @State private var chatMemory = HomeConversationMemory()
     /// The message sent for the turn that is still running. Shown as a
-    /// "you" bubble until `recordTurn` moves it into the thread.
+    /// user message until `recordTurn` moves it into the thread.
     @State private var pendingUserText: String?
+    private enum HomeSheet: String, Identifiable {
+        case cases = "Browse cases"
+        case voice = "Voice settings"
+        var id: String { rawValue }
+    }
+    @State private var homeSheet: HomeSheet?
     @State private var showCaseBrowser = false
     @State private var showVoiceSettings = false
+    @State private var performer = DeskPerformer()
+    @AppStorage("deskReadReplies") private var readReplies = false
     @State private var speech = HomeSpeech()
     @State private var homeVisible = false
     @State private var expressionResetTask: Task<Void, Never>?
@@ -1547,148 +1709,55 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             background
-            VStack(spacing: 0) {
-                header
-                    .padding(.horizontal, 28)
-                    .padding(.top, 12)
-                    .frame(maxWidth: 1_100)
-                    .frame(maxWidth: .infinity)
-
-                // Figma guide: the face and greeting sit centered in the open
-                // space. Bubbles (reply, open note) appear below the greeting
-                // only when they have something to show. Task and timer
-                // widgets pop in beside the eyes on wide screens (Mac, iPad)
-                // and stack under the greeting on iPhone.
-                GeometryReader { proxy in
-                    let sideWidgets = proxy.size.width >= Self.sideWidgetMinWidth
-                    ScrollView(.vertical) {
-                        VStack(spacing: 22) {
-                            // 220 + 12 + 280 (face) + 12 + 220 = 744 pt, plus 56 pt of
-                            // padding, fits the 820 pt minimum width below.
-                            HStack(alignment: .center, spacing: 12) {
-                                if sideWidgets {
-                                    ZStack {
-                                        if hasOpenTasks {
-                                            taskPanel
-                                                .transition(.scale(scale: 0.8, anchor: .trailing).combined(with: .opacity))
-                                        }
-                                    }
-                                    .frame(width: Self.sideWidgetWidth)
-                                }
-
-                                CharacterView(
-                                    state: assistant.characterState,
-                                    tint: DeskEyeColor.color(named: assistant.eyeColorName),
-                                    voiceLevel: speech.isListening ? speech.inputLevel : 0
-                                ) {
-                                    assistant.characterState = .listening
-                                    if let title = caseConversation.currentTitle {
-                                        assistant.responseText = "I'm with you. The open note is \(title). Ask what's missing, or tell me what to add. I won't change it unless you ask."
-                                    } else {
-                                        assistant.responseText = "I'm with you. Nothing is open yet, so I won't save a sentence until you start a note or choose a case."
-                                    }
-                                }
-                                    // Figma: about 64-point eyes on Home (the face is drawn
-                                    // at 82 points, so scale it to roughly 80%).
-                                    .scaleEffect(0.8)
-                                    .frame(height: 120)
-
-                                if sideWidgets {
-                                    ZStack {
-                                        if assistant.isTimerRunning {
-                                            timerPanel
-                                                .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
-                                        }
-                                    }
-                                    .frame(width: Self.sideWidgetWidth)
-                                }
-                            }
-                            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.isTimerRunning)
-                            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: hasOpenTasks)
-
-                            VStack(spacing: 6) {
-                                Text(assistant.greeting)
-                                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(DeskTheme.accent)
-                                    // Faint red/blue split, matching the eyes' aberration.
-                                    .shadow(color: Color(red: 1, green: 0.18, blue: 0.46).opacity(0.45), radius: 0, x: -0.7, y: 0)
-                                    .shadow(color: Color(red: 0.18, green: 0.36, blue: 1).opacity(0.45), radius: 0, x: 0.7, y: 0)
-                                    .multilineTextAlignment(.center)
-                                Text("What are we charting today?")
-                                    .font(.callout)
-                                    .foregroundStyle(DeskTheme.mutedText)
-                            }
-
-                            // Long replies scroll inside their bubble (up to ~40% of the
-                            // open space) so the face and greeting stay in view.
-                            homeBubbles(
-                                maxReplyHeight: max(160, proxy.size.height * 0.4),
-                                stackWidgets: !sideWidgets
-                            )
-                                .padding(.top, 8)
-                        }
-                        .padding(.horizontal, 28)
-                        // Figma: the eyes sit about a quarter of the way down.
-                        .padding(.top, max(24, proxy.size.height * 0.14))
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: 1_100)
-                        .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    // The eyes' glow is drawn outside their frame. Let it show
-                    // past the scroll edge, then fade the top 28 points so the
-                    // face dissolves when scrolled instead of being cut flat.
-                    .scrollClipDisabled()
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: min(1, 28 / max(proxy.size.height, 1))),
-                                // Soft fade at the bottom too, so content never looks
-                                // sliced flat above the input bar.
-                                .init(color: .black, location: max(0, 1 - 24 / max(proxy.size.height, 1))),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .padding(.top, -20)
-                    )
-                }
-
-                // Pinned bottom area: dock, input bar, then folded voice settings.
-                // iPhone and iPad use the floating tab bar (DeskTabBar) for
-                // these sections, so the dock buttons are Mac-only.
-                VStack(spacing: 12) {
-                    #if os(macOS)
-                    homeDock
-                    #endif
-                    commandPanel
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 10)
-                .padding(.bottom, 14)
-                .frame(maxWidth: .infinity)
-                .background(
-                    // Soft fade into the bottom of the background instead of a dark band.
-                    LinearGradient(
-                        colors: [.clear, DeskTheme.backgroundColors[2].opacity(0.85)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                )
+            if chatOnly {
+                chatWorkspace
+            } else {
+                homeWorkspace
             }
         }
-        .desktopMinSize(width: 900, height: 740)
+        .desktopMinSize(width: chatOnly ? 0 : 900, height: chatOnly ? 0 : 740)
+        .sheet(item: $homeSheet) { sheet in
+            NavigationStack {
+                ScrollView {
+                    Group {
+                        switch sheet {
+                        case .cases: caseControls
+                        case .voice: voiceControls
+                        }
+                    }
+                    .padding(20)
+                }
+                .background(DeskBackground())
+                .navigationTitle(sheet.rawValue)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { homeSheet = nil }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
         .onAppear {
             homeVisible = true
+            if let id = assistant.returnNoteID {
+                assistant.returnNoteID = nil
+                if let note = profileCases.first(where: { $0.persistentModelID == id }) {
+                    caseConversation.adopt(note, profileID: assistant.activeProfileID)
+                }
+            }
             // onDisappear clears the model's short memory. The thread itself
             // lives on AssistantViewModel, so pick up its latest turn again.
             restoreChatMemory()
         }
+        .onChange(of: readReplies) { _, enabled in
+            if !enabled { performer.stop() }
+        }
+        .onChange(of: assistant.isQuietMode) { _, quiet in
+            if quiet { performer.stop() }
+        }
         .onChange(of: speech.isListening) { _, listening in
-            guard !isGenerating else { return }
+            if listening { performer.stop() }
+            guard !isGenerating, listening || assistant.characterState == .listening else { return }
             assistant.characterState = listening ? .listening : (assistant.isSleeping ? .sleeping : .idle)
         }
         .onChange(of: isGenerating) { _, generating in
@@ -1698,7 +1767,10 @@ struct ContentView: View {
             // Changing submission policy must never submit an utterance captured under the old policy.
             speech.stop()
         }
+        .onChange(of: chatOnly) { showingDashboard = true }
         .onChange(of: assistant.activeProfileID) { oldProfile, _ in
+            showingDashboard = true
+            performer.stop()
             speech.stop()
             // A turn still running belongs to the profile that sent it. File it
             // there as stopped before canceling, so it never shows up in the
@@ -1718,6 +1790,7 @@ struct ContentView: View {
             cancelGeneration()
             caseConversation.reset()
             restoreChatMemory()
+            homeSheet = nil
             showCaseBrowser = false
             assistant.commandText = ""
             assistant.responseText = "Switched profiles. I'm here when you are."
@@ -1730,12 +1803,342 @@ struct ContentView: View {
             assistant.characterState = .alert
         }
         .onDisappear {
+            performer.stop()
             homeVisible = false
             cancelGeneration()
             speech.stop()
             caseConversation.reset()
             chatMemory.reset()
         }
+    }
+
+    @State private var showingDashboard = true
+
+    private var focusedHome: Bool {
+        !chatOnly && !showingDashboard && (!chatTurns.isEmpty || pendingUserText != nil)
+    }
+
+    private var homeFace: some View {
+        CharacterView(
+            state: assistant.characterState,
+            tint: DeskEyeColor.color(named: assistant.eyeColorName),
+            voiceLevel: speech.isListening ? speech.inputLevel : 0
+        ) {
+            assistant.characterState = .listening
+            if let title = caseConversation.currentTitle {
+                assistant.responseText = "I'm with you. The open note is \(title). Ask what's missing, or tell me what to add. I won't change it unless you ask."
+            } else {
+                assistant.responseText = "I'm with you. Nothing is open yet, so I won't save a sentence until you start a note or choose a case."
+            }
+        }
+    }
+
+    @ViewBuilder private var caseStatus: some View {
+        if chatMemory.awaitingNote {
+            Text("Ready when you are. The next message starts a new note.")
+                .font(.callout)
+                .foregroundStyle(DeskTheme.accent.opacity(0.9))
+                .frame(maxWidth: 790, alignment: .leading)
+        } else if let item = currentChatCase {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Label("Saving into \(item.title) · \(item.identifier)", systemImage: "doc.text.fill")
+                        .font(.headline)
+                    Spacer()
+                    Button("Undo") { undoCaseEdit() }
+                    Button("Redo") { redoCaseEdit() }
+                    Button("Clear") {
+                        caseConversation.reset()
+                        assistant.responseText = "All right. Nothing is open now, so the next sentence stays in the chat."
+                    }
+                }
+                Button("Open note", systemImage: "doc.text") {
+                    onOpenNote(item.persistentModelID)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(DeskTheme.accent)
+                Text("ROS: \(PracticeTemplateStore.exportText(from: item.ros).isEmpty ? "nothing selected" : PracticeTemplateStore.exportText(from: item.ros))")
+                Text("Exam: \(PracticeTemplateStore.exportText(from: item.pe).isEmpty ? "nothing selected" : PracticeTemplateStore.exportText(from: item.pe))")
+                let cpt = PracticeCPTStore.load(item.cptDraftData).map(\.code).joined(separator: ", ")
+                Text("CPT: \(cpt.isEmpty ? "none" : cpt)")
+            }
+            .font(.callout)
+            .foregroundStyle(.white.opacity(0.86))
+            .padding(14)
+            .frame(maxWidth: 790, alignment: .leading)
+            .background(DeskTheme.selectedFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        } else if !compactHome && !focusedHome {
+            Text("Nothing is open. Say “start a note”, then tell me the visit.")
+                .font(.callout)
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: 790, alignment: .center)
+        }
+    }
+
+    private var caseShortcuts: some View {
+        HStack(spacing: 16) {
+            if !chatMemory.awaitingNote, let item = currentChatCase {
+                Button("Open note", systemImage: "doc.text") {
+                    onOpenNote(item.persistentModelID)
+                }
+                .help("Open \(item.title) in Practice Cases")
+            }
+            Button("Practice Cases", systemImage: "folder") {
+                if !chatMemory.awaitingNote { assistant.returnNoteID = currentChatCase?.persistentModelID }
+                onOpen(.practiceCases)
+            }
+        }
+        .font(.callout.weight(.semibold))
+        .buttonStyle(.plain)
+        .foregroundStyle(DeskTheme.accent)
+    }
+
+    private var focusedConversation: some View {
+        VStack(spacing: 10) {
+            homeFace
+                .scaleEffect(0.44)
+                .frame(height: 74)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    Button("Home", systemImage: "chevron.left") { showingDashboard = true }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(DeskTheme.accent)
+                        .frame(minHeight: 44)
+                }
+                .overlay(alignment: .trailing) {
+                    if !compactHome { caseShortcuts }
+                }
+            if compactHome { caseShortcuts }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        if assistant.isTimerRunning { timerPanel }
+                        threadContent
+                        caseStatus
+                        Color.clear.frame(height: 1).id("focused-bottom")
+                    }
+                    .padding(.vertical, 14)
+                }
+                .defaultScrollAnchor(.bottom)
+                .mask(LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.045),
+                    .init(color: .black, location: 0.98),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+                .onChange(of: threadScrollKey, initial: true) { previous, next in
+                    withAnimation(reduceChatMotion || previous == next ? nil : .easeOut(duration: 0.25)) {
+                        reader.scrollTo("focused-bottom", anchor: .bottom)
+                    }
+                }
+            }
+            Text(LocalAIService.safetyNote)
+                .font(.caption)
+                .foregroundStyle(DeskTheme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: min(860, homeControlsWidth))
+        .padding(.horizontal, compactHome ? 20 : 28)
+    }
+
+    private var dashboard: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 28)
+                .padding(.top, 12)
+                .frame(maxWidth: 1_100)
+                .frame(maxWidth: .infinity)
+
+            // Figma guide: the face and greeting sit centered in the open
+            // space. Bubbles (reply, open note) appear below the greeting
+            // only when they have something to show. Task and timer
+            // widgets pop in beside the eyes on wide screens (Mac, iPad)
+            // and stack under the greeting on iPhone.
+            GeometryReader { proxy in
+                let sideWidgets = proxy.size.width >= Self.sideWidgetMinWidth
+                ScrollView(.vertical) {
+                    VStack(spacing: compactHome ? 30 : 22) {
+                        // 220 + 12 + 280 (face) + 12 + 220 = 744 pt, plus 56 pt of
+                        // padding, fits the 820 pt minimum width below.
+                        HStack(alignment: .center, spacing: 12) {
+                            if sideWidgets {
+                                ZStack {
+                                    if hasOpenTasks {
+                                        taskPanel
+                                            .transition(.scale(scale: 0.8, anchor: .trailing).combined(with: .opacity))
+                                    }
+                                }
+                                .frame(width: Self.sideWidgetWidth)
+                            }
+
+                            homeFace
+                                // Figma: about 64-point eyes on Home (the face is drawn
+                                // at 82 points, so scale it to roughly 80%).
+                                .scaleEffect(compactHome ? 0.96 : 0.8)
+                                .frame(height: compactHome ? 96 : 120)
+
+                            if sideWidgets {
+                                ZStack {
+                                    if assistant.isTimerRunning {
+                                        timerPanel
+                                            .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
+                                    }
+                                }
+                                .frame(width: Self.sideWidgetWidth)
+                            }
+                        }
+                        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.isTimerRunning)
+                        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: hasOpenTasks)
+
+                        VStack(spacing: 6) {
+                            Text(compactHome ? "Hello, \(assistant.selectedUser)" : assistant.greeting)
+                                .minimumScaleFactor(0.8)
+                                .font(.system(size: compactHome ? 30 : 28, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DeskTheme.accent)
+                                // Faint red/blue split, matching the eyes' aberration.
+                                .shadow(color: Color(red: 1, green: 0.18, blue: 0.46).opacity(0.45), radius: 0, x: -0.7, y: 0)
+                                .shadow(color: Color(red: 0.18, green: 0.36, blue: 1).opacity(0.45), radius: 0, x: 0.7, y: 0)
+                                .multilineTextAlignment(.center)
+                            Text("What are we charting today?")
+                                .font(compactHome ? .subheadline : .callout)
+                                .foregroundStyle(DeskTheme.mutedText)
+                        }
+
+                        // Long replies scroll inside their bubble (up to ~40% of the
+                        // open space) so the face and greeting stay in view.
+                        homeBubbles(
+                            maxReplyHeight: max(160, proxy.size.height * 0.4),
+                            stackWidgets: !sideWidgets
+                        )
+                            .padding(.top, compactHome ? -6 : 8)
+                    }
+                    .padding(.horizontal, compactHome ? 20 : 28)
+                    // Figma: the eyes sit about a quarter of the way down.
+                    .padding(.top, compactHome ? min(64, proxy.size.height * 0.12) : max(24, proxy.size.height * 0.14))
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: 1_100)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                // The eyes' glow is drawn outside their frame. Let it show
+                // past the scroll edge, then fade the top 28 points so the
+                // face dissolves when scrolled instead of being cut flat.
+                .scrollClipDisabled()
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: min(1, 28 / max(proxy.size.height, 1))),
+                            // Soft fade at the bottom too, so content never looks
+                            // sliced flat above the input bar.
+                            .init(color: .black, location: max(0, 1 - 24 / max(proxy.size.height, 1))),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .padding(.top, -20)
+                )
+            }
+
+        }
+    }
+
+    private var homeWorkspace: some View {
+        VStack(spacing: 0) {
+            Group {
+                if focusedHome {
+                    focusedConversation
+                        .transition(messageEntrance)
+                } else {
+                    dashboard
+                }
+            }
+            .animation(.easeOut(duration: 0.32), value: focusedHome)
+
+            // Pinned bottom area: dock, input bar, then folded voice settings.
+            // iPhone and iPad use the floating tab bar (DeskTabBar) for
+            // these sections, so the dock buttons are Mac-only.
+            VStack(spacing: 12) {
+                #if os(macOS)
+                if !focusedHome { homeDock }
+                #endif
+                commandPanel
+                    .frame(maxWidth: focusedHome ? 860 : homeControlsWidth)
+            }
+            .padding(.horizontal, compactHome ? 20 : 28)
+            .padding(.top, 10)
+            .padding(.bottom, compactHome ? 10 : 14)
+            .frame(maxWidth: .infinity)
+            .background(
+                // Soft fade into the bottom of the background instead of a dark band.
+                LinearGradient(
+                    colors: [.clear, DeskTheme.backgroundColors[2].opacity(0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            )
+        }
+    }
+
+    private var chatWorkspace: some View {
+        VStack(spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("AI Chat", systemImage: "bubble.left.and.bubble.right")
+                        .font(.title2.bold())
+                    Text(assistant.selectedUser + " · On this device")
+                        .font(.caption)
+                        .foregroundStyle(DeskTheme.mutedText)
+                }
+                Spacer()
+                Button(action: resizeChat) {
+                    Label(isPanel ? "Expand chat" : "Return to workspace",
+                          systemImage: isPanel ? "arrow.up.left.and.arrow.down.right" : "sidebar.right")
+                        .labelStyle(.iconOnly)
+                }
+                .help(isPanel ? "Expand chat" : "Return to workspace")
+            }
+            caseShortcuts
+            Divider()
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if !ai.isAvailable {
+                            Text(ai.statusMessage).font(.callout)
+                        }
+                        if chatMemory.awaitingNote {
+                            Text("The next message starts a new note.").font(.callout)
+                        } else if let title = caseConversation.currentTitle {
+                            Label(title, systemImage: "doc.text").font(.callout)
+                        }
+                        if chatTurns.isEmpty && pendingUserText == nil {
+                            Text("Try a question").font(.headline)
+                            ForEach(["Quiz me on medical terminology", "Explain the parts of a SOAP note"], id: \.self) { prompt in
+                                Button(prompt) { assistant.commandText = prompt }
+                                    .disabled(!assistant.commandText.isEmpty || speech.isListening)
+                            }
+                        }
+                        threadContent
+                    }
+                    .padding(.vertical, 8)
+                }
+                .onChange(of: threadScrollKey, initial: true) { _, _ in
+                    if !chatTurns.isEmpty || pendingUserText != nil {
+                        reader.scrollTo(Self.threadBottomID, anchor: .bottom)
+                    }
+                }
+            }
+            Text(LocalAIService.safetyNote)
+                .font(.caption)
+                .foregroundStyle(DeskTheme.mutedText)
+            commandPanel
+        }
+        .padding(16)
+        .frame(maxWidth: 780)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var currentChatCase: PracticeCase? {
@@ -1779,6 +2182,8 @@ struct ContentView: View {
         }
     }
 
+    private var compactHome: Bool { chatOnly || !showsDateLine }
+
     private var showsDateLine: Bool {
         #if os(iOS)
         return horizontalSizeClass != .compact
@@ -1789,65 +2194,36 @@ struct ContentView: View {
 
     // MARK: Home dock (Figma guide)
 
-    /// Daily-work sections. Mac shows five in one row; iPad shows four
-    /// (Timers stays in the sidebar there), two by two in a narrow window.
-    private var dockSections: [AppSection] {
-        #if os(macOS)
-        return [.practiceCases, .tasks, .timers, .icd10, .cpt]
-        #else
-        return [.practiceCases, .tasks, .icd10, .cpt]
-        #endif
-    }
-
-    private var dockColumns: Int {
-        #if os(iOS)
-        return horizontalSizeClass == .compact ? 2 : dockSections.count
-        #else
-        return dockSections.count
-        #endif
-    }
-
-    /// Figma: size/dock-max-width is 460 for four buttons; five on Mac need 580.
-    private var dockMaxWidth: CGFloat {
-        dockSections.count > 4 ? 580 : 460
-    }
+    #if os(macOS)
+    private let homeControlsWidth: CGFloat = 1_060
 
     private var homeDock: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: dockColumns),
-            spacing: 8
-        ) {
-            ForEach(dockSections) { section in
+        let sections: [AppSection] = [.practiceCases, .tasks, .timers, .icd10, .cpt]
+        return HStack(spacing: 10) {
+            ForEach(sections) { section in
                 Button {
                     onOpen(section)
                 } label: {
-                    Label {
-                        Text(dockTitle(for: section))
-                    } icon: {
-                        Image(systemName: section.systemImage)
+                    HStack(spacing: 8) {
+                        Image("Dock-\(section.rawValue)")
+                            .renderingMode(.template)
+                            .accessibilityHidden(true)
                             .foregroundStyle(DeskTheme.accent)
+                        Text(section == .practiceCases ? "Practice cases" : DeskTabBar.shortTitle(for: section))
+                            .font(.system(size: 14, weight: .medium))
+                            .lineLimit(1)
                     }
-                        .labelStyle(.titleAndIcon)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 .buttonStyle(DeskDockButtonStyle())
                 .help("Open \(section.title)")
             }
         }
-        .frame(maxWidth: dockMaxWidth)
+        .frame(maxWidth: homeControlsWidth)
     }
-
-    /// Short labels so the dock fits; full titles stay in the sidebar.
-    private func dockTitle(for section: AppSection) -> String {
-        switch section {
-        case .practiceCases: return "Cases"
-        case .icd10: return "ICD-10"
-        case .cpt: return "CPT"
-        default: return section.title
-        }
-    }
+    #else
+    private var homeControlsWidth: CGFloat { 680 }
+    #endif
 
     /// Timer widget: pops in only while a timer runs. Shows the one ending
     /// soonest; the Timers page lists them all.
@@ -1887,6 +2263,54 @@ struct ContentView: View {
         .deskCard(padding: 0)
     }
 
+    private var caseControls: some View {
+        HomeCaseRecallView(activeProfileID: assistant.activeProfileID) { answer in
+            homeSheet = nil
+            cancelGeneration()
+            assistant.responseText = answer
+            assistant.characterState = .idle
+        } onOpen: { item in
+            caseConversation.adopt(item, profileID: assistant.activeProfileID)
+        }
+        .padding(.top, 8)
+        .disabled(isGenerating)
+    }
+
+    private var voiceControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Full status here, since the label above is cut to one line.
+            Text("Status: \(speech.status)")
+                .font(.caption)
+                .foregroundStyle(DeskTheme.accent.opacity(0.9))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Read replies aloud when the mic is off", isOn: $readReplies)
+                .toggleStyle(.switch)
+                .font(.caption)
+            Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+            Text(sendVoiceAfterPause
+                 ? "Auto-send is on: finalized speech runs through Ask, including commands that can save or edit fictional cases/tasks. Say ‘stop listening’ or ‘you can stop now’ to turn capture off. Fictional data only."
+                 : "Review mode: speech stays in the input for Ask. Enable auto-send above for hands-free replies. Say ‘stop listening’ to turn capture off.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Pause: \(speech.pauseSeconds, specifier: "%.1f") seconds")
+                .font(.caption)
+            Slider(value: Binding(get: { speech.pauseSeconds }, set: { speech.pauseSeconds = $0 }), in: 1...5, step: 0.5)
+            Text("Sound threshold: \(speech.soundThresholdDB, specifier: "%.0f") dBFS")
+                .font(.caption)
+            Slider(value: Binding(get: { speech.soundThresholdDB }, set: { speech.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
+            Text("Less-negative thresholds ignore more quiet sound but can miss quiet speech. Background noise can delay completion. Wait for finalization before speaking again.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white.opacity(0.8))
+        .padding(.top, 6)
+    }
+
     // MARK: Home bubbles (Figma: shown only when in use)
 
     /// Reply, open note, and the optional case browser, stacked under the
@@ -1906,128 +2330,102 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Conversation", systemImage: "bubble.left.and.bubble.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.65))
-                    Spacer()
-                    if !chatTurns.isEmpty {
-                        Button("Clear chat") { clearHomeScreen() }
-                            .buttonStyle(.plain)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(DeskTheme.accent)
-                            .accessibilityHint("Empties this profile's conversation. Practice cases are not changed.")
-                    }
-                }
-                // A short thread shows in full. A longer one switches to a
-                // scrolling view that follows the newest message, with a soft
-                // fade at the edges to hint there is more.
-                ScrollViewReader { reader in
-                    ViewThatFits(in: .vertical) {
-                        threadContent
-                        ScrollView(.vertical) {
-                            threadContent
-                                .padding(.top, 6)
-                                .padding(.bottom, 18)
-                        }
-                        .defaultScrollAnchor(.bottom)
-                        .scrollIndicators(.visible)
-                        .mask(
-                            LinearGradient(
-                                // Soft fade at both edges so scrolled text never
-                                // looks sliced off under the label or at the bottom.
-                                stops: [
-                                    .init(color: .clear, location: 0),
-                                    .init(color: .black, location: 0.06),
-                                    .init(color: .black, location: 0.85),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    }
-                    .frame(maxHeight: maxReplyHeight)
-                    // Keep the newest message in view whenever a turn is added,
-                    // a turn starts, or the live reply changes.
-                    .onChange(of: threadScrollKey) { _, _ in
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            reader.scrollTo(Self.threadBottomID, anchor: .bottom)
-                        }
-                    }
-                }
-                if chatMemory.style == .brief {
-                    Text("Keeping it short for you. Not saved on a case.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
-                } else if chatMemory.style == .detailed {
-                    Text("Staying with the details for this chat. Not saved on a case.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                // Shown once here instead of at the end of every AI reply.
-                Label(LocalAIService.safetyNote, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
+            if compactHome && chatTurns.isEmpty && pendingUserText == nil &&
+                assistant.responseText == AssistantViewModel.welcomeMessage {
+                Text(assistant.responseText)
+                    .font(.body)
+                    .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(16)
-            .frame(maxWidth: 620, alignment: .leading)
-            .deskCard(padding: 0)
-
-            if let item = currentChatCase {
-                VStack(alignment: .leading, spacing: 6) {
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .deskCard(padding: 16)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label("Saving into \(item.title) · \(item.identifier)", systemImage: "doc.text.fill")
-                            .font(.headline)
+                        Label("Conversation", systemImage: "bubble.left.and.bubble.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.65))
                         Spacer()
-                        Button("Undo") { undoCaseEdit() }
-                        Button("Redo") { redoCaseEdit() }
-                        Button("Clear") {
-                            caseConversation.reset()
-                            assistant.responseText = "All right. Nothing is open now, so the next sentence stays in the chat."
+                        if !chatTurns.isEmpty {
+                            Button("Resume chat") { showingDashboard = false }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(DeskTheme.accent)
+                            Button("Clear chat") { clearHomeScreen() }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(DeskTheme.accent)
+                                .accessibilityHint("Empties this profile's conversation. Practice cases are not changed.")
                         }
                     }
-                    Text("ROS: \(PracticeTemplateStore.exportText(from: item.ros).isEmpty ? "nothing selected" : PracticeTemplateStore.exportText(from: item.ros))")
-                    Text("Exam: \(PracticeTemplateStore.exportText(from: item.pe).isEmpty ? "nothing selected" : PracticeTemplateStore.exportText(from: item.pe))")
-                    let cpt = PracticeCPTStore.load(item.cptDraftData).map(\.code).joined(separator: ", ")
-                    Text("CPT: \(cpt.isEmpty ? "none" : cpt)")
+                    // A short thread shows in full. A longer one switches to a
+                    // scrolling view that follows the newest message, with a soft
+                    // fade at the edges to hint there is more.
+                    ScrollViewReader { reader in
+                        ViewThatFits(in: .vertical) {
+                            threadContent
+                            ScrollView(.vertical) {
+                                threadContent
+                                    .padding(.top, 6)
+                                    .padding(.bottom, 18)
+                            }
+                            .defaultScrollAnchor(.bottom)
+                            .scrollIndicators(.visible)
+                            .mask(
+                                LinearGradient(
+                                    // Soft fade at both edges so scrolled text never
+                                    // looks sliced off under the label or at the bottom.
+                                    stops: [
+                                        .init(color: .clear, location: 0),
+                                        .init(color: .black, location: 0.06),
+                                        .init(color: .black, location: 0.85),
+                                        .init(color: .clear, location: 1)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        }
+                        .frame(maxHeight: maxReplyHeight)
+                        // Keep the newest message in view whenever a turn is added,
+                        // a turn starts, or the live reply changes.
+                        .onChange(of: threadScrollKey) { _, _ in
+                            withAnimation(reduceChatMotion ? nil : .easeOut(duration: 0.25)) {
+                                reader.scrollTo(Self.threadBottomID, anchor: .bottom)
+                            }
+                        }
+                    }
+                    if chatMemory.style == .brief {
+                        Text("Keeping it short for you. Not saved on a case.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                    } else if chatMemory.style == .detailed {
+                        Text("Staying with the details for this chat. Not saved on a case.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                    // Shown once here instead of at the end of every AI reply.
+                    Label(LocalAIService.safetyNote, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout)
-                .foregroundStyle(.white.opacity(0.86))
-                .padding(14)
-                .frame(maxWidth: 790, alignment: .leading)
-                .background(DeskTheme.selectedFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-            } else if chatMemory.awaitingNote {
-                Text("Ready when you are. The next message starts the note.")
-                    .font(.callout)
-                    .foregroundStyle(DeskTheme.accent.opacity(0.9))
-                    .frame(maxWidth: 790, alignment: .leading)
-            } else {
-                Text("Nothing is open. Say “start a note”, then tell me the visit.")
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.55))
-                    .frame(maxWidth: 790, alignment: .center)
+                .padding(16)
+                .frame(maxWidth: 620, alignment: .leading)
+
             }
 
-            DisclosureGroup("Browse cases — optional exact-text controls", isExpanded: $showCaseBrowser) {
-                HomeCaseRecallView(activeProfileID: assistant.activeProfileID) { answer in
-                    cancelGeneration()
-                    assistant.responseText = answer
-                    assistant.characterState = .idle
-                } onOpen: { item in
-                    caseConversation.adopt(item, profileID: assistant.activeProfileID)
+            caseStatus
+
+            if !compactHome {
+                DisclosureGroup("Browse cases — optional exact-text controls", isExpanded: $showCaseBrowser) {
+                    caseControls
                 }
-                .padding(.top, 8)
-                .disabled(isGenerating)
+                .foregroundStyle(.white.opacity(0.6))
+                .font(.callout)
+                // Mac: no blue keyboard-focus box around the disclosure arrow.
+                .focusEffectDisabled()
+                .frame(maxWidth: 790)
             }
-            .foregroundStyle(.white.opacity(0.6))
-            .font(.callout)
-            // Mac: no blue keyboard-focus box around the disclosure arrow.
-            .focusEffectDisabled()
-            .frame(maxWidth: 790)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.isTimerRunning)
         .animation(.spring(response: 0.45, dampingFraction: 0.75), value: assistant.tasks.filter { !$0.isComplete }.count)
@@ -2056,7 +2454,7 @@ struct ContentView: View {
     /// The reply area under the thread shows `responseText` live while a turn
     /// runs, and for status messages that are not part of a turn (switched
     /// profiles, microphone off, an eye tap). Once a turn is recorded its
-    /// reply is already the last bubble, so it isn't shown twice.
+    /// reply is already the last message, so it isn't shown twice.
     private var showsLiveReply: Bool {
         if pendingUserText != nil { return true }
         let live = assistant.responseText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2074,18 +2472,35 @@ struct ContentView: View {
         "\(chatTurns.last?.id.uuidString ?? "")|\(pendingUserText ?? "")|\(assistant.responseText.hashValue)"
     }
 
-    /// Every bubble in order, shared by the full and scrolling layouts.
+    private var messageEntrance: AnyTransition {
+        .asymmetric(
+            insertion: reduceChatMotion ? .opacity : .opacity.combined(with: .offset(y: 12)),
+            removal: .identity
+        )
+    }
+
     private var threadContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             ForEach(chatTurns) { turn in
-                userBubble(turn.user)
-                replyBubble(turn.reply)
+                userMessage(turn.user)
+                replyMessage(turn.reply)
+                    .transition(messageEntrance)
             }
             if let pending = pendingUserText {
-                userBubble(pending)
+                userMessage(pending)
+                    .transition(messageEntrance)
             }
             if showsLiveReply {
-                replyBubble(assistant.responseText)
+                VStack(alignment: .leading, spacing: 6) {
+                    replyMessage(assistant.responseText)
+                    if isGenerating, pendingUserText != nil {
+                        ChatLoadingLine()
+                            .id(requestID)
+                            .transition(.opacity.animation(.easeIn(duration: 0.35).delay(0.25)))
+                    }
+                }
+                .id(assistant.responseText)
+                .transition(messageEntrance)
             }
             Color.clear
                 .frame(height: 1)
@@ -2093,32 +2508,21 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .animation(.easeOut(duration: 0.32), value: threadScrollKey)
     }
 
-    private func userBubble(_ text: String) -> some View {
-        HStack {
-            Spacer(minLength: 48)
-            Text(text)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .foregroundStyle(.white)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    DeskTheme.selectedFill,
-                    in: RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DeskTheme.innerRadius, style: .continuous)
-                        .stroke(DeskTheme.accent.opacity(0.35), lineWidth: 1)
-                )
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("You: \(text)")
+    private func userMessage(_ text: String) -> some View {
+        Text(text)
+            .font(.body.weight(.medium))
+            .foregroundStyle(DeskTheme.accent)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 32)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityLabel("You: \(text)")
     }
 
-    private func replyBubble(_ text: String) -> some View {
+    private func replyMessage(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 16, weight: .regular, design: .rounded))
             .foregroundStyle(.white.opacity(0.9))
@@ -2132,6 +2536,10 @@ struct ContentView: View {
     /// short memory. Callers have already checked that the reply belongs to
     /// the profile that is active now.
     private func recordTurn(user: String, reply: String) {
+        if readReplies && !assistant.isQuietMode && !assistant.isSleeping && !speech.isListening
+            && ![CharacterState.refusal, .humming].contains(assistant.characterState) {
+            performer.speak(reply)
+        }
         chatMemory.remember(user: user, assistant: reply)
         assistant.chatThreads.append(user: user, reply: reply, profileID: assistant.activeProfileID)
         pendingUserText = nil
@@ -2149,9 +2557,36 @@ struct ContentView: View {
 
     // MARK: Bottom input area
 
+    private var compactSpeechText: String {
+        if speech.isFinalizing || speech.isStarting { return speech.status }
+        return speech.liveText.isEmpty ? "Say “stop listening” to turn off the mic." : speech.liveText
+    }
+
     private var commandPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if speech.isListening || !speech.liveText.isEmpty {
+            if focusedHome || chatOnly {
+                if !speech.isListening && !speech.isStarting &&
+                    speech.status != "Voice is off." &&
+                    speech.status != "Microphone off. Unsent text remains for review." {
+                    Text(speech.status)
+                        .font(.callout)
+                        .foregroundStyle(DeskTheme.mutedText)
+                } else if speech.isListening || speech.isStarting || !speech.liveText.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "waveform")
+                            .foregroundStyle(DeskTheme.accent)
+                        Text(speech.isStarting ? "Starting…" : speech.isListening
+                             ? (isGenerating ? "Listening for stop" : "Listening") : "Last heard")
+                            .fontWeight(.semibold)
+                        Text(compactSpeechText)
+                            .foregroundStyle(DeskTheme.mutedText)
+                            .lineLimit(2)
+                            .truncationMode(.head)
+                            .textSelection(.enabled)
+                    }
+                    .font(.callout)
+                }
+            } else if speech.isListening || !speech.liveText.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Circle()
@@ -2175,49 +2610,23 @@ struct ContentView: View {
                         .frame(width: max(12, 280 * speech.inputLevel), height: 6)
                 }
                 .padding(12)
-                .frame(maxWidth: 790, alignment: .leading)
+                .frame(maxWidth: homeControlsWidth, alignment: .leading)
                 .background(DeskTheme.selectedFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             commandButtons
-            voiceSettings
-                .frame(maxWidth: 680)
+            if !compactHome && !focusedHome && !chatOnly {
+                voiceSettings
+                    .frame(maxWidth: homeControlsWidth)
+            }
         }
-        .frame(maxWidth: 790)
+        .frame(maxWidth: homeControlsWidth)
     }
 
     /// Voice options folded away by default. The current voice status stays
     /// visible in the row so you can still see what the mic is doing.
     private var voiceSettings: some View {
         DisclosureGroup(isExpanded: $showVoiceSettings) {
-            VStack(alignment: .leading, spacing: 8) {
-                // Full status here, since the label above is cut to one line.
-                Text("Status: \(speech.status)")
-                    .font(.caption)
-                    .foregroundStyle(DeskTheme.accent.opacity(0.9))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-                Text(sendVoiceAfterPause
-                     ? "Auto-send is on: finalized speech runs through Ask, including commands that can save or edit fictional cases/tasks. Say ‘stop listening’ or ‘you can stop now’ to turn capture off. Fictional data only."
-                     : "Review mode: speech stays in the input for Ask. Enable auto-send above for hands-free replies. Say ‘stop listening’ to turn capture off.")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Pause: \(speech.pauseSeconds, specifier: "%.1f") seconds")
-                    .font(.caption)
-                Slider(value: Binding(get: { speech.pauseSeconds }, set: { speech.pauseSeconds = $0 }), in: 1...5, step: 0.5)
-                Text("Sound threshold: \(speech.soundThresholdDB, specifier: "%.0f") dBFS")
-                    .font(.caption)
-                Slider(value: Binding(get: { speech.soundThresholdDB }, set: { speech.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
-                Text("Less-negative thresholds ignore more quiet sound but can miss quiet speech. Background noise can delay completion. Wait for finalization before speaking again.")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(.white.opacity(0.8))
-            .padding(.top, 6)
+            voiceControls
         } label: {
             HStack(spacing: 8) {
                 Label("Voice settings", systemImage: "waveform")
@@ -2231,7 +2640,7 @@ struct ContentView: View {
                     .truncationMode(.tail)
             }
         }
-        .frame(maxWidth: 790, alignment: .leading)
+        .frame(maxWidth: homeControlsWidth, alignment: .leading)
     }
 
     /// Figma guide: one glass input bar with the send button inside it, the
@@ -2240,7 +2649,7 @@ struct ContentView: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 TextField(
-                    chatMemory.awaitingNote ? "Ready when you are. Type the visit." : "Ask, follow up, or start a note",
+                    chatMemory.awaitingNote ? "Ready when you are. Type the visit." : (compactHome ? "Ask or start a note" : "Ask, follow up, or start a note"),
                     text: $assistant.commandText
                 )
                 .textFieldStyle(.plain)
@@ -2280,6 +2689,22 @@ struct ContentView: View {
             .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
 
             Button {
+                readReplies.toggle()
+            } label: {
+                Image(systemName: readReplies ? "speaker.wave.2.fill" : "speaker.slash")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(readReplies ? DeskTheme.accent : DeskTheme.mutedText)
+                    .frame(width: 46, height: 46)
+                    .background(readReplies ? DeskTheme.accent.opacity(0.16) : DeskTheme.cardFill, in: Circle())
+                    .overlay(Circle().strokeBorder(DeskTheme.cardStroke))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Spoken replies")
+            .accessibilityValue(readReplies ? "On" : "Off")
+            .help(readReplies ? "Turn off spoken replies" : "Read replies aloud when the mic is off")
+
+            Button {
                 toggleHomeVoice()
             } label: {
                 Image(systemName: (speech.isListening || speech.isStarting) ? "mic.fill" : "mic")
@@ -2298,6 +2723,21 @@ struct ContentView: View {
             .accessibilityLabel((speech.isListening || speech.isStarting) ? "Stop listening" : "Start listening")
 
             Menu {
+                if focusedHome {
+                    #if os(macOS)
+                    ForEach([AppSection.practiceCases, .tasks, .timers, .icd10, .cpt]) { section in
+                        Button(section.title) { onOpen(section) }
+                    }
+                    Divider()
+                    #endif
+                } else if !chatOnly && !chatTurns.isEmpty {
+                    Button("Focus conversation", systemImage: "bubble.left") { showingDashboard = false }
+                }
+                if compactHome || focusedHome || chatOnly {
+                    Button("Browse cases", systemImage: "folder") { homeSheet = .cases }
+                    Button("Voice settings", systemImage: "waveform") { homeSheet = .voice }
+                    Divider()
+                }
                 Button("Clear", systemImage: "eraser") { clearHomeScreen() }
                 Divider()
                 Button(
@@ -2335,7 +2775,7 @@ struct ContentView: View {
             .fixedSize()
             .help("Clear, quiet mode, sleep mode")
         }
-        .frame(maxWidth: 680)
+        .frame(maxWidth: homeControlsWidth)
     }
 
     /// Task widget: pops in only while there are unfinished tasks. Shows the
@@ -2413,6 +2853,7 @@ struct ContentView: View {
     }
 
     private func submitHomeInput(fromVoice: Bool = false) {
+        performer.stop()
         if HomeSpeech.isStopCommand(assistant.commandText) {
             speech.stop(reason: "Microphone off by command.")
             assistant.commandText = ""
@@ -2441,6 +2882,7 @@ struct ContentView: View {
         if let unfinished = pendingUserText {
             recordTurn(user: unfinished, reply: assistant.responseText)
         }
+        showingDashboard = false
         pendingUserText = input
 
         if assistant.isSleeping {
@@ -2455,13 +2897,30 @@ struct ContentView: View {
             return
         }
 
+        let voiceCommand = input.lowercased().trimmingCharacters(in: .punctuationCharacters)
+        let voiceCommands = ["turn on voice": true, "turn voice on": true, "voice on": true,
+                             "turn off voice": false, "turn voice off": false, "voice off": false]
+        if !chatMemory.awaitingNote, let enabled = voiceCommands[voiceCommand] {
+            assistant.commandText = ""
+            readReplies = enabled
+            if enabled { speech.stop() }
+            finishTurn(input, enabled ? "Spoken replies are on." : "Spoken replies are off.", state: .idle)
+            return
+        }
+
         // "Show me your angry face": show the expression, then relax back to idle.
         if !chatMemory.awaitingNote, let expression = CharacterState.requestedExpression(in: input) {
             assistant.commandText = ""
-            finishTurn(input, expressionReply(for: expression), state: expression)
+            let song = DeskSong.requested(in: input)
+            let reply = song?.caption ?? expressionReply(for: expression)
+            finishTurn(input, reply, state: expression)
+            if !assistant.isQuietMode && (expression == .refusal || expression == .humming) {
+                speech.stop()
+                if let song { performer.hum(song) } else { performer.speak(reply) }
+            }
             expressionResetTask?.cancel()
             expressionResetTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(song?.duration ?? 5))
                 guard !Task.isCancelled, assistant.characterState == expression else { return }
                 assistant.characterState = assistant.isSleeping ? .sleeping : .idle
             }
@@ -2550,6 +3009,7 @@ struct ContentView: View {
     }
 
     private func clearHomeScreen() {
+        showingDashboard = false
         // Drop the running turn first so cancelGeneration doesn't file it.
         pendingUserText = nil
         cancelGeneration()
@@ -2568,6 +3028,8 @@ struct ContentView: View {
         case .angry: return "(> <) Grr! Don't worry, I'm not actually mad."
         case .confused: return "(o O)? This is my confused face."
         case .shocked: return "(°□°) Whoa!"
+        case .hearts: return "♡ Right back at you!"
+        case .refusal: return "I’m sorry, \(assistant.selectedUser). I’m afraid I can’t do that."
         case .thinking: return "(• •) Hmm, let me think…"
         case .happy: return "ヽ(^▽^)/ Yay!"
         case .cute: return "(UωU) Hehe."
@@ -2681,7 +3143,7 @@ struct ContentView: View {
         requestID = id
         isGenerating = true
         assistant.characterState = .thinking
-        assistant.responseText = "One moment. I'm only reading, not changing the note."
+        assistant.responseText = "Drafting a reply on this device…"
         generationTask = Task { @MainActor in
             defer {
                 if requestID == id {
@@ -2908,6 +3370,10 @@ struct DeskDockButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .background(configuration.isPressed ? DeskTheme.selectedFill : DeskTheme.cardFill, in: shape)
             .overlay(shape.strokeBorder(configuration.isPressed ? DeskTheme.accent.opacity(0.6) : DeskTheme.cardStroke))
+            .overlay {
+                shape.strokeBorder(.white.opacity(0.28))
+                    .mask(alignment: .top) { Rectangle().frame(height: 1) }
+            }
             .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
