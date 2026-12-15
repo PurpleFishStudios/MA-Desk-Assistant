@@ -29,3 +29,14 @@ ICD-001 is out of scope for the dependency migration. Do not publish ICD10CM unt
 
 ## Reports awaiting reproduction
 ICD-001 remains open. Also check general questions with a blank note open, repeated safety footers and Face Lab CPU with Reduce Motion enabled. Preserve the original reports in the [feature map](../FEATURE_MAP.md). No clinical or performance failure was reproduced by ENG-001.
+
+## ENG-002 synthetic reproductions
+These failures remain active in scripts/verify.sh. See [execution evidence](ENG-002.md).
+
+| Priority | Check | Observed boundary | Acceptance criterion |
+|---|---|---|---|
+| High | SOAP-09 | PracticeNoteTemplate → PracticeTemplateStore exports “Fever” from “Possible fever”. PracticeNoteTemplate.isDenied checks negative cues without handling this uncertainty cue. | No affirmative ROS selection from this uncertain mention. Retain uncertainty in narrative text. |
+| High | ENC-12 | StudentEncounter.terms returns R50.9 for “Doesn't have fever.” The uncertainty expression lacks this contraction. | Suppress the reference suggestion for the denial while retaining affirmative controls. |
+| High | ICD-003 | Five ICD-site checks lose ear, arm, eye, hip and leg. ICD-unrelated pain accepts “Pain in left knee” after “ear pain” is reduced to “pain”. | Preserve each site and reject the unrelated description while accepting the matching control. |
+
+The ICD result exercises the description filter. No wrong saved code, final diagnosis or patient record mutation was demonstrated. Substring behavior and ICD-001 remain separate concerns.

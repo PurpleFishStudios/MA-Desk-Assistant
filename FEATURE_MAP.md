@@ -19,6 +19,9 @@ Local main at ebcbf4d plus existing uncommitted navigation, Home and documentati
 | VOICE-001 · Speech and audio | `DeskAudioSession.swift`, `DeskDictationModule.swift`, `DeskVoiceCapture.swift`, `DictationTestView.swift`, `HomeSpeech.swift` |
 | AI-001 · Local generation | `LocalAIService.swift`, `LocalAITestView.swift` |
 
+## ENG-002 automated coverage
+DOC-001 and DOC-002 use Tests/Clinical/Drafts.swift for encounter rules, section placement and draft grounding. ICD-010 uses Tests/Clinical/ICD.swift for site retention, description matching and exact and incomplete reference queries. Run scripts/verify.sh. See [failures and scope](docs/ENG-002.md).
+
 ## Implementation notes and history
 Merged from the working copy of [the earlier map](claude/feature-map.md). Earlier build and device reports below retain their original scope. Use this root map for subsequent updates.
 

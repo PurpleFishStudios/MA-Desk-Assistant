@@ -27,3 +27,6 @@ ContentView captures profile and request identity before asynchronous Home work 
 The project references ../../backup projects/ICD_10_CM_Oct_26_RAG. Its manifest copies Sources/ICD10CM/Resources/ICD10CM.sqlite. The project workspace Package.resolved records argmax-oss-swift 1.1.1 (1bbc57cb7fe6410248a685b1c5a3c6d56adc2ed4) and swift-argument-parser 1.8.2 (6a52f3251125d74daf04fcbd5e6f08a75d074382).
 
 claude/tests/main.swift runs independently of Xcode test targets. The manual .github/workflows/ma-desk-build.yml selects Xcode 26.6 and builds only the simulator. See [verification](VERIFICATION.md) for local coverage.
+
+## ENG-002 test boundary
+Tests/Clinical sits outside the synchronized application group. Checks.swift collects mismatches. Drafts.swift exercises StudentEncounter, PracticeNoteChatRouter, PracticeNoteTemplate and PracticeTemplateStore. ICD.swift runs isolated filter checks and two local database queries using HomeICDLookup. The staged SwiftPM executable uses the existing package resource bundle. See [verification](VERIFICATION.md).

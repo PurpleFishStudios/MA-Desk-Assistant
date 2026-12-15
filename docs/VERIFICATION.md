@@ -29,3 +29,8 @@ Run `scripts/verify.sh` from the repository root. Exit 0 means all checks passed
 The verifier checks the current single quoted local package path, SQLite header and two cached package revisions. Set MA_SOURCE_PACKAGES to an existing SourcePackages directory for custom caches. Header inspection cannot establish database content, version or bundle inclusion. The precondition count assumes one top-level precondition per line. Xcode uses normal DerivedData. The printed temporary directory holds the Swift harness and module cache.
 
 See [ENG-001 evidence](ENG-001.md). No UI or clinical validation is implied.
+
+## ENG-002 synthetic suites
+Run `./scripts/verify.sh`. The original 14 preconditions run first. Tests/Clinical/Drafts.swift runs 24 additional checks against production encounter, narrative and template sources using swiftc. Tests/Clinical/ICD.swift runs ten checks against HomeICDLookup. The verifier stages the test manifest, runner and production lookup in a temporary Swift package linked to the existing ICD10CM package. No project target or app dependency changes are needed. Use the unified script because the manifest expects this staging layout.
+
+Each suite prints actual and expected values for mismatches and checks the executed count. Keep inputs synthetic. A clinical failure returns 1 even when portability is blocked. Both builds still run when prerequisites exist. Missing ICD resources block the reference suite independently of draft checks. No model, UI, profile store or live patient data participates. See [ENG-002](ENG-002.md).
