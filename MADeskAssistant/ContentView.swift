@@ -1616,7 +1616,7 @@ struct CharacterView: View {
         }
         .padding(24)
     }
-    .background(DeskBackground())
+    .background { DeskBackground() }
     .preferredColorScheme(.dark)
 }
 
@@ -1727,7 +1727,7 @@ struct ContentView: View {
                     }
                     .padding(20)
                 }
-                .background(DeskBackground())
+                .background { DeskBackground() }
                 .navigationTitle(sheet.rawValue)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -2199,24 +2199,30 @@ struct ContentView: View {
 
     private var homeDock: some View {
         let sections: [AppSection] = [.practiceCases, .tasks, .timers, .icd10, .cpt]
-        return HStack(spacing: 10) {
-            ForEach(sections) { section in
-                Button {
-                    onOpen(section)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image("Dock-\(section.rawValue)")
-                            .renderingMode(.template)
-                            .accessibilityHidden(true)
-                            .foregroundStyle(DeskTheme.accent)
-                        Text(section == .practiceCases ? "Practice cases" : DeskTabBar.shortTitle(for: section))
-                            .font(.system(size: 14, weight: .medium))
-                            .lineLimit(1)
+        return GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 10) {
+                ForEach(sections) { section in
+                    Button {
+                        onOpen(section)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image("Dock-\(section.rawValue)")
+                                .renderingMode(.template)
+                                .accessibilityHidden(true)
+                                .foregroundStyle(DeskTheme.accent)
+                            Text(section == .practiceCases ? "Practice cases" : DeskTabBar.shortTitle(for: section))
+                                .font(.system(size: 14, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+                        .contentShape(.rect(cornerRadius: 14))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .buttonStyle(.plain)
+                    .help("Open \(section.title)")
                 }
-                .buttonStyle(DeskDockButtonStyle())
-                .help("Open \(section.title)")
             }
         }
         .frame(maxWidth: homeControlsWidth)
@@ -2646,134 +2652,130 @@ struct ContentView: View {
     /// Figma guide: one glass input bar with the send button inside it, the
     /// round mic beside it, and the less-used actions folded into a menu.
     private var commandButtons: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                TextField(
-                    chatMemory.awaitingNote ? "Ready when you are. Type the visit." : (compactHome ? "Ask or start a note" : "Ask, follow up, or start a note"),
-                    text: $assistant.commandText
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 16))
-                .disabled(speech.isListening || speech.isStarting)
-                .onSubmit {
-                    submitHomeInput()
-                }
-
-                if isGenerating {
-                    ProgressView().controlSize(.small)
-                    Button("Stop") { cancelGeneration() }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(DeskTheme.warning)
-                        .help("Stop the current reply")
-                } else {
-                    Button {
-                        submitHomeInput()
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color.black.opacity(0.8))
-                            .frame(width: 32, height: 32)
-                            .background(DeskTheme.accent, in: Circle())
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .help("Ask")
-                    .accessibilityLabel("Ask")
-                }
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 7)
-            .frame(height: 46)
-            .background(DeskTheme.cardFill, in: Capsule())
-            .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
-
-            Button {
-                readReplies.toggle()
-            } label: {
-                Image(systemName: readReplies ? "speaker.wave.2.fill" : "speaker.slash")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(readReplies ? DeskTheme.accent : DeskTheme.mutedText)
-                    .frame(width: 46, height: 46)
-                    .background(readReplies ? DeskTheme.accent.opacity(0.16) : DeskTheme.cardFill, in: Circle())
-                    .overlay(Circle().strokeBorder(DeskTheme.cardStroke))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Spoken replies")
-            .accessibilityValue(readReplies ? "On" : "Off")
-            .help(readReplies ? "Turn off spoken replies" : "Read replies aloud when the mic is off")
-
-            Button {
-                toggleHomeVoice()
-            } label: {
-                Image(systemName: (speech.isListening || speech.isStarting) ? "mic.fill" : "mic")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle((speech.isListening || speech.isStarting) ? Color.red : DeskTheme.accent)
-                    .frame(width: 46, height: 46)
-                    .background(
-                        (speech.isListening || speech.isStarting) ? Color.red.opacity(0.18) : DeskTheme.cardFill,
-                        in: Circle()
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    TextField(
+                        chatMemory.awaitingNote ? "Ready when you are. Type the visit." : (compactHome ? "Ask or start a note" : "Ask, follow up, or start a note"),
+                        text: $assistant.commandText
                     )
-                    .overlay(Circle().strokeBorder(DeskTheme.cardStroke))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help(speech.status)
-            .accessibilityLabel((speech.isListening || speech.isStarting) ? "Stop listening" : "Start listening")
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16))
+                    .disabled(speech.isListening || speech.isStarting)
+                    .onSubmit {
+                        submitHomeInput()
+                    }
 
-            Menu {
-                if focusedHome {
-                    #if os(macOS)
-                    ForEach([AppSection.practiceCases, .tasks, .timers, .icd10, .cpt]) { section in
-                        Button(section.title) { onOpen(section) }
-                    }
-                    Divider()
-                    #endif
-                } else if !chatOnly && !chatTurns.isEmpty {
-                    Button("Focus conversation", systemImage: "bubble.left") { showingDashboard = false }
-                }
-                if compactHome || focusedHome || chatOnly {
-                    Button("Browse cases", systemImage: "folder") { homeSheet = .cases }
-                    Button("Voice settings", systemImage: "waveform") { homeSheet = .voice }
-                    Divider()
-                }
-                Button("Clear", systemImage: "eraser") { clearHomeScreen() }
-                Divider()
-                Button(
-                    assistant.isQuietMode ? "Turn off quiet mode" : "Quiet mode",
-                    systemImage: assistant.isQuietMode ? "speaker.wave.2.fill" : "speaker.slash.fill"
-                ) {
-                    if assistant.isQuietMode {
-                        assistant.disableQuietMode()
+                    if isGenerating {
+                        ProgressView().controlSize(.small)
+                        Button("Stop") { cancelGeneration() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(DeskTheme.warning)
+                            .help("Stop the current reply")
                     } else {
-                        assistant.enableQuietMode()
+                        Button {
+                            submitHomeInput()
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.8))
+                                .frame(width: 32, height: 32)
+                                .background(DeskTheme.accent, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Ask")
+                        .accessibilityLabel("Ask")
                     }
                 }
-                Button(
-                    assistant.isSleeping ? "Wake up" : "Sleep mode",
-                    systemImage: assistant.isSleeping ? "sun.max.fill" : "moon.fill"
-                ) {
-                    if assistant.isSleeping {
-                        assistant.wakeUp()
-                    } else {
-                        assistant.enableSleepMode()
-                    }
+                .padding(.leading, 18)
+                .padding(.trailing, 7)
+                .frame(height: 46)
+                .glassEffect(.regular, in: Capsule())
+
+                Button {
+                    readReplies.toggle()
+                } label: {
+                    Image(systemName: readReplies ? "speaker.wave.2.fill" : "speaker.slash")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(readReplies ? DeskTheme.accent : Color.primary)
+                        .frame(width: 46, height: 46)
+                        .glassEffect(.regular.tint(readReplies ? DeskTheme.accent.opacity(0.18) : nil).interactive(), in: Circle())
+                        .contentShape(Circle())
                 }
-            } label: {
-                Image(systemName: assistant.isSleeping ? "moon.fill" : (assistant.isQuietMode ? "speaker.slash.fill" : "ellipsis"))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 46, height: 46)
-                    .background(DeskTheme.cardFill, in: Circle())
-                    .overlay(Circle().strokeBorder(DeskTheme.cardStroke))
-                    .contentShape(Circle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Spoken replies")
+                .accessibilityValue(readReplies ? "On" : "Off")
+                .help(readReplies ? "Turn off spoken replies" : "Read replies aloud when the mic is off")
+
+                Button {
+                    toggleHomeVoice()
+                } label: {
+                    Image(systemName: (speech.isListening || speech.isStarting) ? "mic.fill" : "mic")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle((speech.isListening || speech.isStarting) ? Color.red : DeskTheme.accent)
+                        .frame(width: 46, height: 46)
+                        .glassEffect(.regular.tint((speech.isListening || speech.isStarting) ? Color.red.opacity(0.2) : nil).interactive(), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(speech.status)
+                .accessibilityLabel((speech.isListening || speech.isStarting) ? "Stop listening" : "Start listening")
+
+                Menu {
+                    if focusedHome {
+                        #if os(macOS)
+                        ForEach([AppSection.practiceCases, .tasks, .timers, .icd10, .cpt]) { section in
+                            Button(section.title) { onOpen(section) }
+                        }
+                        Divider()
+                        #endif
+                    } else if !chatOnly && !chatTurns.isEmpty {
+                        Button("Focus conversation", systemImage: "bubble.left") { showingDashboard = false }
+                    }
+                    if compactHome || focusedHome || chatOnly {
+                        Button("Browse cases", systemImage: "folder") { homeSheet = .cases }
+                        Button("Voice settings", systemImage: "waveform") { homeSheet = .voice }
+                        Divider()
+                    }
+                    Button("Clear", systemImage: "eraser") { clearHomeScreen() }
+                    Divider()
+                    Button(
+                        assistant.isQuietMode ? "Turn off quiet mode" : "Quiet mode",
+                        systemImage: assistant.isQuietMode ? "speaker.wave.2.fill" : "speaker.slash.fill"
+                    ) {
+                        if assistant.isQuietMode {
+                            assistant.disableQuietMode()
+                        } else {
+                            assistant.enableQuietMode()
+                        }
+                    }
+                    Button(
+                        assistant.isSleeping ? "Wake up" : "Sleep mode",
+                        systemImage: assistant.isSleeping ? "sun.max.fill" : "moon.fill"
+                    ) {
+                        if assistant.isSleeping {
+                            assistant.wakeUp()
+                        } else {
+                            assistant.enableSleepMode()
+                        }
+                    }
+                } label: {
+                    Image(systemName: assistant.isSleeping ? "moon.fill" : (assistant.isQuietMode ? "speaker.slash.fill" : "ellipsis"))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 46, height: 46)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .contentShape(Circle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More Home actions")
+                .help("Clear, quiet mode, sleep mode")
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Clear, quiet mode, sleep mode")
         }
         .frame(maxWidth: homeControlsWidth)
     }
@@ -3356,27 +3358,6 @@ struct DeskWidgetLabelStyle: LabelStyle {
                 .foregroundStyle(DeskTheme.accent)
             configuration.title
         }
-    }
-}
-
-/// Glass dock button from the Figma guide: 10% white fill, 18% white border,
-/// 14-point corners, cyan icon. Brightens slightly while pressed.
-struct DeskDockButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        configuration.label
-            .foregroundStyle(.white)
-            .tint(DeskTheme.accent)
-            .padding(.horizontal, 12)
-            .background(configuration.isPressed ? DeskTheme.selectedFill : DeskTheme.cardFill, in: shape)
-            .overlay(shape.strokeBorder(configuration.isPressed ? DeskTheme.accent.opacity(0.6) : DeskTheme.cardStroke))
-            .overlay {
-                shape.strokeBorder(.white.opacity(0.28))
-                    .mask(alignment: .top) { Rectangle().frame(height: 1) }
-            }
-            .contentShape(shape)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

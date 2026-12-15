@@ -12,75 +12,15 @@ import SwiftUI
 struct DeskTabBar: View {
     @Binding var selection: AppSection?
 
-    /// Daily-work sections. Timers and the tools stay in the sidebar and
-    /// the ••• menu on iPhone and iPad.
-    private let tabs: [AppSection] = [.practiceCases, .tasks, .icd10, .cpt]
-
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs) { tab in
-                tabButton(for: tab) {
-                    let selectedCase = tab == .practiceCases && selection == tab
-                    Image(selectedCase ? "Selected-practiceCases" : "Tab-\(tab.rawValue)")
-                        .renderingMode(.template)
-                }
-            }
-
-            tabButton(for: .home) {
-                HStack(spacing: 5) {
-                    tabEye
-                    tabEye
-                }
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 70)
-        .background {
-            Capsule().fill(.ultraThinMaterial).opacity(0.45)
-            Capsule()
-                .fill(DeskTheme.cardFill)
-                .shadow(color: .black.opacity(0.4), radius: 12, x: 0, y: 8)
-        }
-        .overlay(Capsule().strokeBorder(DeskTheme.cardStroke))
-        .frame(maxWidth: 460)
-        .padding(.horizontal, 20)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var tabEye: some View {
-        ZStack {
-            Image("TabEllipse").offset(x: -1.2).blendMode(.screen)
-            Image("TabEllipse1").offset(x: 1.2).blendMode(.screen)
-            Image("TabEllipse2")
-                .shadow(color: DeskTheme.accent.opacity(0.55), radius: 2)
-        }
-        .frame(width: 11, height: 11)
-        .accessibilityHidden(true)
-    }
-
-    private func tabButton<Icon: View>(
-        for section: AppSection,
-        @ViewBuilder icon: () -> Icon
-    ) -> some View {
-        let isSelected = (selection ?? .home) == section
-        return Button {
-            selection = section
-        } label: {
-            VStack(spacing: 5) {
-                icon()
-                Text(Self.shortTitle(for: section))
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(isSelected ? DeskTheme.accent : DeskTheme.secondaryText)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(section == .home ? "Ask, Home" : section.title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        #if os(iOS)
+        NativeDeskTabs(selection: $selection)
+            .frame(maxWidth: 480)
+            .frame(height: 74)
+            .frame(maxWidth: .infinity)
+        #else
+        EmptyView()
+        #endif
     }
 
     static func shortTitle(for section: AppSection) -> String {
@@ -93,6 +33,57 @@ struct DeskTabBar: View {
         }
     }
 }
+
+#if os(iOS)
+import UIKit
+
+/// Keep the existing navigation and let UIKit own the moving selection lens.
+private struct NativeDeskTabs: UIViewRepresentable {
+    @Binding var selection: AppSection?
+    static let sections: [AppSection] = [.practiceCases, .tasks, .icd10, .cpt, .home]
+
+    class Coordinator: NSObject, UITabBarDelegate {
+        var selection: Binding<AppSection?>
+
+        init(selection: Binding<AppSection?>) {
+            self.selection = selection
+        }
+
+        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+            selection.wrappedValue = NativeDeskTabs.sections[item.tag]
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection)
+    }
+
+    func makeUIView(context: Context) -> UITabBar {
+        let bar = UITabBar()
+        bar.delegate = context.coordinator
+        bar.tintColor = UIColor(DeskTheme.accent)
+        bar.unselectedItemTintColor = .label
+        bar.itemPositioning = .fill
+        bar.items = Self.sections.enumerated().map { index, section in
+            let icon = section == .home ? UIImage(systemName: "eyes") : UIImage(named: "Tab-\(section.rawValue)")
+            let item = UITabBarItem(title: DeskTabBar.shortTitle(for: section),
+                                    image: icon?.withRenderingMode(.alwaysTemplate), tag: index)
+            if section == .practiceCases {
+                item.selectedImage = UIImage(named: "Selected-practiceCases")?.withRenderingMode(.alwaysTemplate)
+            }
+            if section == .home { item.accessibilityLabel = "Ask, Home" }
+            return item
+        }
+        return bar
+    }
+
+    func updateUIView(_ bar: UITabBar, context: Context) {
+        context.coordinator.selection = $selection
+        let item = Self.sections.firstIndex(of: selection ?? .home).flatMap { bar.items?[$0] }
+        if bar.selectedItem !== item { bar.selectedItem = item }
+    }
+}
+#endif
 
 /// Two small white eyes with the pink/blue fringe. Used as the Home button
 /// in the top bar (Figma: "Mini eyes").
@@ -129,6 +120,6 @@ struct DeskMiniEyes: View {
         Spacer()
         DeskTabBar(selection: .constant(.practiceCases))
     }
-    .background(DeskBackground())
+    .background { DeskBackground() }
     .preferredColorScheme(.dark)
 }

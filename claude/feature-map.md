@@ -1,6 +1,6 @@
 # MA Desk Assistant — Feature Map
 
-File inventory checked against main at `6079b64`. Since `c3b5ebe`, HomeChatThread and PracticeCodeSuggester joined the app and the two obsolete Spezi stubs were removed. Keep duplicate files under `Claude outputs/` outside the app target.
+Home, navigation, and audio entries checked against the working tree on December 14, 2026. The earlier inventory used main at `6079b64`. Keep duplicate files under `Claude outputs/` outside the app target.
 
 All Swift files live in `MADeskAssistant/`. The project uses a file-system-synchronized group, so any `.swift` file placed in that folder is compiled automatically. Do not add a second copy of a file or type.
 
@@ -8,16 +8,16 @@ All Swift files live in `MADeskAssistant/`. The project uses a file-system-synch
 | Area | Files | Notes |
 |---|---|---|
 | Entry point | `MADeskAssistantApp.swift` | SwiftData container for `PracticeCase` and `PracticeCodeReference` |
-| Navigation | `AppShellView.swift`, `AppSection.swift`, `DeskTabBar.swift` | `NavigationSplitView`. Mac: tool buttons in the top toolbar. iPhone/iPad: floating tab bar. The `.plants` section currently hosts Face Lab |
+| Navigation | `AppShellView.swift`, `AppSection.swift`, `DeskTabBar.swift` | `NavigationSplitView`. Mac uses separate toolbar capsules. On iPhone and iPad, `NativeDeskTabs` wraps UIKit’s `UITabBar` for system selection effects across Cases, Tasks, ICD-10, CPT, and Ask (Home). The `.plants` section currently hosts Face Lab |
 | Theme | `DeskTheme.swift` | Abyss navy background, cyan accent, glass cards, `.deskScreen()`, `.deskCard()` |
 | Profiles | `ContentView.swift` (`DeskProfile`, `AssistantViewModel.activeProfileID`), `ProfileMenuButton.swift` | Profiles and tasks are stored in UserDefaults, keyed by profile ID |
 
 ## Pages
 | Page | Main file | Supporting files |
 |---|---|---|
-| Home (chat, eyes, dock) | `ContentView.swift` (~2,900 lines) | `HomeChatThread.swift` (per-profile conversation thread, in memory only), `HomeConversationMemory.swift` (turn routing, short model memory), `HomeCaseConversation.swift`, `HomeCaseRecallView.swift`, `HomePracticeNoteController.swift` (chat edits to notes, undo/redo), `HomeSpeech.swift`, `HomeICDLookup.swift` |
+| Home (chat, eyes, dock) | `ContentView.swift` | `HomeChatThread.swift` (per-profile conversation thread, in memory only), `HomeConversationMemory.swift` (turn routing, short model memory), `HomeCaseConversation.swift`, `HomeCaseRecallView.swift`, `HomePracticeNoteController.swift` (chat edits to notes, undo/redo), `HomeSpeech.swift` (input), `DeskPerformer.swift` (playback and Pong), `HomeICDLookup.swift` |
 | Student Encounter | `StudentEncounterView.swift`, `StudentEncounter.swift` | Practice Cases sheet. In-memory drafts reset on profile switch. One encounter per line in batch mode. Local reference matches and optional on-device summary. Fictional checks in `claude/tests/main.swift`. |
-| Practice Cases / SOAP notes | `PracticeCasesView.swift` (2,364 lines; holds the `@Model` types) | `PracticeNoteChatDraft.swift`, `PracticeNoteRubric.swift`, `PracticeTemplateEditor.swift`, `PracticeTemplateLibrary.swift`, `PracticeVitals.swift`, `PracticeCPTLibrary.swift`, `PracticeCodeSuggester.swift`, `PracticeNotePDFExporter.swift`, `DeskDraftTools.swift` |
+| Practice Cases / SOAP notes | `PracticeCasesView.swift` (holds the `@Model` types) | `PracticeNoteChatDraft.swift`, `PracticeNoteRubric.swift`, `PracticeTemplateEditor.swift`, `PracticeTemplateLibrary.swift`, `PracticeVitals.swift`, `PracticeCPTLibrary.swift`, `PracticeCodeSuggester.swift`, `PracticeNotePDFExporter.swift`, `DeskDraftTools.swift` |
 | Tasks | `TasksView.swift` | `DeskTask` lives in `ContentView.swift` |
 | Timers | `TimersView.swift` | `DeskTimerAlerts.swift` (notifications and sound), `DeskTimer` lives in `ContentView.swift` |
 | ICD-10 Reference | `ICD10ReferenceView.swift` | Local `ICD10CM` package |
@@ -25,8 +25,28 @@ All Swift files live in `MADeskAssistant/`. The project uses a file-system-synch
 | Dictation Test | `DictationTestView.swift` | `DeskDictationModule.swift` (WhisperKit), `DeskVoiceCapture.swift`, `DeskAudioSession.swift` |
 | Local AI | `LocalAITestView.swift` | `LocalAIService.swift` (Apple FoundationModels, on-device; prompt gets last turn + up to 3 earlier shortened turns) |
 | Face Lab | `ExpressionLabView.swift` | `CharacterState` lives in `ContentView.swift` |
-| Settings | `SettingsClinicView.swift` | Eye color, profiles |
+| Settings | `SettingsClinicView.swift` | Eye color, profiles, spoken replies |
 | Navigation art | `Assets.xcassets` | Dock and Tab icons, selected Cases and mini eye layers from Figma. Asset suffixes follow AppSection raw values. |
+
+## Home controls, expressions, and audio
+
+- **Liquid Glass** — `ContentView.commandButtons` groups the input capsule, speaker, microphone, and more menu. On Mac, `homeDock` uses plain buttons with untinted interactive glass, white labels, and cyan icons. The app-wide cyan tint previously filled the shortcuts when they used the glass button style.
+- **Touch** — `CharacterView` lets you drag the eyes together on iPhone and iPad. Release to recenter. A poke on either eye briefly triggers the angry expression. Tapping outside the eyes keeps the Home status action.
+- **Idle rotation** — `CharacterView.blinkLoop` alternates ordinary blinks or glances with Newton’s cradle (`EyeCradle`), Pong (`EyeRally` in `DeskPerformer.swift`), and alternating winks. Reduce Motion skips these three routines.
+- **Speech** — The Home speaker button, Voice settings, and Settings share `deskReadReplies`, a device preference that defaults to off. `recordTurn` reads ordinary replies only when enabled, the mic is off, and the assistant is awake and outside Quiet mode. `DeskPerformer` looks for an installed speech voice named Hatsune Miku and otherwise raises the pitch of a system voice. No Miku voice bank is bundled.
+- **Playback exceptions** — Explicit song requests and the pod bay joke can play with spoken replies off. They stop microphone capture before playback. Quiet mode suppresses both. Face Lab previews the expressions without playing the audio.
+
+### Home commands
+
+`submitHomeInput` handles these typed or submitted voice commands while awake and outside pending note entry. See `CharacterState.requestedExpression` and `DeskSong.requested` in `ContentView.swift`.
+
+| Try | Result |
+|---|---|
+| “Turn on voice” or “Turn off voice” | Changes spoken replies. Enabling replies stops microphone capture. |
+| “Heart eyes” or 😍 | Pulsing pink hearts |
+| “Open the pod bay doors” | Red eyes and a refusal addressed to the selected profile |
+| “Hum Daisy Bell” | Humming animation and `DaisyHum.wav` (6.44 seconds) |
+| “Hum Ievan Polkka” or “Hum Levan Polka” | Humming animation and `PolkkaHum.wav` (6.72 seconds) |
 
 ## Home chat thread (how it works)
 - `AssistantViewModel.chatThreads` (`HomeChatThreads`) holds one thread per profile ID. Not saved: clears on app quit.
@@ -44,6 +64,7 @@ All Swift files live in `MADeskAssistant/`. The project uses a file-system-synch
 Async Home replies check `assistant.activeProfileID == profile` before showing or recording a result (`ContentView.swift`, `generateReply`, `searchHomeICD`, `beginPracticeNote`). Cases are filtered by `ownerProfileID` in `HomeCaseConversation.ownedCases`, `HomeCaseRecallView` and `PracticeCasesView`. Chat threads are keyed by profile ID. Keep these checks in any new async feature.
 
 ## Verification status
+- **Home and navigation (Dec 14)** — macOS and iOS Simulator builds passed after the toolbar and native tab bar changes. Local checks covered command matching, song routing, and cradle motion. The latest layout and selection effect still need visual confirmation. Touch and audio still need physical device checks.
 - **Test target:** none yet.
 - **Chat thread:** app launched on Mac and showed two turns in order (user screenshot, Dec 6). iPad walkthrough and profile-switch test not yet reported.
 - **Cloud build:** `.github/workflows/ma-desk-build.yml`, run by hand only, builds for the iOS Simulator, and is expected to fail until ICD10CM is reachable.

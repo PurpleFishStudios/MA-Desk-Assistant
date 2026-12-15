@@ -31,7 +31,7 @@ struct AppShellView: View {
             .navigationTitle("MA Desk Assistant")
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
-            .background(DeskBackground())
+            .background { DeskBackground() }
         } detail: {
             detailView
                 .toolbar { shellToolbar }
@@ -107,10 +107,6 @@ struct AppShellView: View {
         #endif
 
         #if os(macOS)
-        // Mac (Figma): separate glass capsules with cyan icons, then the
-        // profile avatar, in one item so they share spacing and alignment.
-        // The system's shared toolbar background is hidden so the capsules
-        // are not wrapped in one big pill.
         ToolbarItem(placement: .primaryAction) {
             HStack(spacing: 8) {
                 ForEach(toolbarSections) { section in
@@ -120,6 +116,7 @@ struct AppShellView: View {
                         Label(Self.toolTitle(for: section), systemImage: section.systemImage)
                     }
                     .buttonStyle(DeskToolButtonStyle(isSelected: selectedSection == section))
+                    .accessibilityAddTraits(selectedSection == section ? .isSelected : [])
                     .help(section.title)
                 }
 
@@ -212,7 +209,7 @@ struct AppShellView: View {
                     selectedSection = full ? returnSection : .chat
                 })
                 .frame(maxWidth: panel ? 420 : .infinity)
-                .background(DeskTheme.backgroundColors[0])
+                .background { DeskTheme.backgroundColors[0] }
                 .overlay(alignment: .leading) {
                     if panel { Divider() }
                 }
@@ -306,10 +303,8 @@ struct PlaceholderScreen: View {
     AppShellView()
 }
 
-/// Mac toolbar tool button (Figma "Button / Tool"): glass capsule, cyan
-/// icon, white label. Highlighted while that section is open.
 private struct DeskToolButtonStyle: ButtonStyle {
-    var isSelected: Bool = false
+    let isSelected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let active = isSelected || configuration.isPressed
