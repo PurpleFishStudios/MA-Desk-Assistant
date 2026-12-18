@@ -21,7 +21,7 @@ struct Drafts {
         func draft(_ concern: String, exam: String = "") -> PracticeNoteFields {
             PracticeNoteTemplate.make(from: PracticeNoteNarrative(
                 ageYears: nil, sex: nil, history: "", concern: concern, request: "",
-                statedExam: exam, statedCPT: nil, raw: concern))
+                statedExam: exam, raw: concern))
         }
         let note = draft("Cough. Denies fever.", exam: "Wheezing")
         checks.expect("SOAP-01 ROS only reported cough", PracticeTemplateStore.exportText(from: note.ros), "Cough")
@@ -38,6 +38,67 @@ struct Drafts {
         let routed = PracticeNoteTemplate.make(from: parsed)
         checks.expect("SOAP-11 routed ROS", PracticeTemplateStore.exportText(from: routed.ros), "Cough")
         checks.expect("SOAP-12 routed PE", PracticeTemplateStore.exportText(from: routed.pe), "Wheezing")
-        checks.finish(expected: 24)
+        let voice = PracticeNoteChatRouter.narrative(from: "Patient is here for cough at ICD 10 code RO 2.9 and CPT code 99214")
+        let fields = PracticeNoteTemplate.make(from: voice)
+        checks.expect("VOICE-01 clean fields", [fields.title, fields.reasonForVisit, fields.hpi].allSatisfy {
+            $0.lowercased().contains("cough") && !$0.lowercased().contains("icd") && !$0.contains("99214")
+        }, true)
+        checks.expect("VOICE-02 stated CPT", voice.statedCPT?.code, "99214")
+        checks.expect("VOICE-03 add note", PracticeNoteChatRouter.isWaitingStart("Add a note."), true)
+        checks.expect("VOICE-04 unclear code held", voice.needsCodingReview, true)
+        let exact = PracticeNoteChatRouter.narrative(from: "Patient has cough and add ICD-10 code R05.9 and CPT 99214.")
+        checks.expect("VOICE-05 exact ICD", exact.requestedICD, "R05.9")
+        checks.expect("VOICE-06 clean complaint", exact.concern.lowercased(), "cough")
+        checks.expect("VOICE-07 combined codes", exact.needsCodingReview, false)
+        checks.expect("VOICE-08 no visit", PracticeNoteChatRouter.narrative(from: "Add CPT code 99214").needsCodingReview, true)
+        checks.expect("VOICE-09 trailing facts held", PracticeNoteChatRouter.narrative(from: "Cough add CPT 99214 denies fever").needsCodingReview, true)
+        for phrase in ["Remove CPT 99214", "What is CPT 99214", "Start a note add CPT 99214",
+                       "Patient has cough do not add CPT 99214", "Patient has cough without CPT 99214",
+                       "Add ICD 10 code", "99214", "Patient has cough no CPT 99214", "Patient CPT 99214"] {
+            checks.expect("VOICE hold " + phrase, PracticeNoteChatRouter.narrative(from: phrase).needsCodingReview, true)
+        }
+        checks.expect("VOICE ambiguous ICD", PracticeNoteChatRouter.action(for: "Add ICD 10 code RO 2.9"), .explainICD)
+        checks.expect("VOICE long CPT", PracticeNoteChatRouter.action(for: "Add CPT code 992144"), .explainCPT)
+        checks.expect("VOICE direct ICD", PracticeNoteChatRouter.action(for: "Add ICD 10 code R05.9"), .addICD("R05.9"))
+        let screenshot = PracticeNoteChatRouter.narrative(from: "Patient is a six-year-old man with the history of hypothyroidism at CPT code 99214 ICD 10 code E 11.9")
+        checks.expect("MIX screenshot accepted", screenshot.needsCodingReview, false)
+        checks.expect("MIX spaced ICD", screenshot.requestedICD, "E11.9")
+        checks.expect("MIX history", screenshot.history, "hypothyroidism")
+        let first = "Patient is a 60-year-old male with a history of hypothyroidism presenting with a cough for three days."
+        let last = "Patient reports symptoms are worse at night."
+        let codes = "Add CPT code 99214 and ICD-10 code R05.9."
+        let baseline = PracticeNoteTemplate.make(from: PracticeNoteChatRouter.narrative(from: first + " " + last))
+        for input in [codes + " " + first + " " + last, first + " " + codes + " " + last, first + " " + last + " " + codes] {
+            let parsed = PracticeNoteChatRouter.narrative(from: input)
+            let note = PracticeNoteTemplate.make(from: parsed)
+            checks.expect("MIX accepted", parsed.needsCodingReview, false)
+            checks.expect("MIX codes", [parsed.statedCPT?.code, parsed.requestedICD], ["99214", "R05.9"])
+            checks.expect("MIX clinical fields", [note.title.components(separatedBy: " — ").last ?? "", note.reasonForVisit, note.hpi, PracticeTemplateStore.exportText(from: note.ros)],
+                          [baseline.title.components(separatedBy: " — ").last ?? "", baseline.reasonForVisit, baseline.hpi, PracticeTemplateStore.exportText(from: baseline.ros)])
+            checks.expect("MIX HPI", note.hpi.contains("cough for three days") && note.hpi.contains("worse at night"), true)
+            checks.expect("MIX ROS", PracticeTemplateStore.exportText(from: note.ros), "Cough")
+            checks.expect("MIX PMH", parsed.history, "hypothyroidism")
+        }
+        let many = PracticeNoteChatRouter.narrative(from: "Add CPT 99214 Patient has cough add ICD 10 R05.9 for three days add CPT 99213 add ICD 10 E 11.9 add CPT 99214")
+        checks.expect("MIX repeated CPT", many.procedures.map(\.code), ["99214", "99213"])
+        checks.expect("MIX repeated ICD", many.diagnoses, ["R05.9", "E11.9"])
+        checks.expect("MIX interrupted complaint", many.concern, "cough for three days")
+        checks.expect("MIX uncertain only", voice.unclearCodes, ["ICD-10"])
+        checks.expect("MIX preserve visit", voice.holdForReview, false)
+        checks.expect("MIX direct spaced", PracticeNoteChatRouter.action(for: "Add ICD 10 code E 11.9"), .addICD("E11.9"))
+        let leading = "Add CPT 99214. Patient has cough for three days."
+        checks.expect("MIX route before edit", PracticeNoteChatRouter.action(for: leading), .start(PracticeNoteChatRouter.narrative(from: leading)))
+        checks.expect("MIX preserve negation", PracticeNoteChatRouter.narrative(from: "Patient is not presenting with fever").concern.contains("not"), true)
+        for tail in ["and 99213", "cancel that", "or 99213", "and R05.9"] {
+            checks.expect("MIX hold " + tail, PracticeNoteChatRouter.narrative(from: "Patient has cough add CPT 99214 " + tail).holdForReview, true)
+        }
+        let encounter = PracticeNoteChatRouter.narrative(from: "Patient has cough add CPT 99214 for three days. On exam wheezing. Add ICD 10 R05.9.")
+        let examFields = PracticeNoteTemplate.make(from: encounter)
+        checks.expect("MIX complaint before exam", encounter.concern, "cough for three days")
+        checks.expect("MIX exam stays separate", PracticeTemplateStore.exportText(from: examFields.pe), "Wheezing")
+        checks.expect("MIX exam excluded from ROS", PracticeTemplateStore.exportText(from: examFields.ros), "Cough")
+        checks.expect("MIX split digits", PracticeNoteChatRouter.narrative(from: "Patient has cough add CPT 99 214").holdForReview, true)
+        checks.expect("MIX ICD split decimal", PracticeNoteChatRouter.narrative(from: "Patient has cough add ICD 10 E11. 9").holdForReview, true)
+        checks.finish(expected: 83)
     }
 }

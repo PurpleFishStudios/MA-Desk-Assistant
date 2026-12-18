@@ -40,6 +40,7 @@ struct SettingsClinicView: View {
                 )
 
                 Toggle("Read Home replies aloud when the mic is off", isOn: $readReplies)
+                DeskVoiceSettings()
                 GroupBox("Resting glow color") {
                     VStack(alignment: .leading, spacing: 10) {
                         // Glass color chips. Selection is still stored in

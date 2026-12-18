@@ -16,6 +16,7 @@
 		DB9DAFE630B5642D007F23FE /* README_Dictation_Workshop.md in Resources */ = {isa = PBXBuildFile; fileRef = DB9DAFE530B5642D007F23FE /* README_Dictation_Workshop.md */; };
 		DBD0095A30B568C000747F66 /* README_Voice_Pauses.md in Resources */ = {isa = PBXBuildFile; fileRef = DBD0095930B568C000747F66 /* README_Voice_Pauses.md */; };
 		DBE0542130C27B1300CFC8E2 /* soap-rubric-spec.md in Resources */ = {isa = PBXBuildFile; fileRef = DBE0542030C27B1300CFC8E2 /* soap-rubric-spec.md */; };
+		FAD001000000000000000000 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = FAD001000000000000000001 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -43,6 +44,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DB5B5EA5308F19E8008967EE /* WhisperKit in Frameworks */,
+				FAD001000000000000000000 /* FluidAudio in Frameworks */,
 				DB07236A306CCB9B00206846 /* ICD10CM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -95,6 +97,7 @@
 			packageProductDependencies = (
 				DB072369306CCB9B00206846 /* ICD10CM */,
 				DB5B5EA4308F19E8008967EE /* WhisperKit */,
+				FAD001000000000000000001 /* FluidAudio */,
 			);
 			productName = MADeskAssistant;
 			productReference = DB1146D03043968B00686D27 /* MADeskAssistant.app */;
@@ -125,6 +128,7 @@
 			mainGroup = DB1146C73043968B00686D27;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				FAD001000000000000000002 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				DB072368306CCB9B00206846 /* XCLocalSwiftPackageReference "../../backup projects/ICD_10_CM_Oct_26_RAG" */,
 				DB13A9CD308DEFD00031E7CD /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
 			);
@@ -425,6 +429,14 @@
 				minimumVersion = 1.0.0;
 			};
 		};
+		FAD001000000000000000002 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.18.7;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -436,6 +448,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = DB13A9CD308DEFD00031E7CD /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
 			productName = WhisperKit;
+		};
+		FAD001000000000000000001 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FAD001000000000000000002 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

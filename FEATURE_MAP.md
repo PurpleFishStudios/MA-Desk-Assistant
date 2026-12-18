@@ -54,7 +54,7 @@ Merged from the working copy of [the earlier map](claude/feature-map.md). Earlie
 - **Liquid Glass** — `ContentView.commandButtons` groups the input capsule, speaker, microphone, and more menu. On Mac, `homeDock` uses plain buttons with untinted interactive glass, white labels, and cyan icons. The app-wide cyan tint previously filled the shortcuts when they used the glass button style.
 - **Touch** — `CharacterView` lets you drag the eyes together on iPhone and iPad. Release to recenter. A poke on either eye briefly triggers the angry expression. Tapping outside the eyes keeps the Home status action.
 - **Idle rotation** — `CharacterView.blinkLoop` alternates ordinary blinks or glances with Newton’s cradle (`EyeCradle`), Pong (`EyeRally` in `DeskPerformer.swift`), and alternating winks. Reduce Motion skips these three routines.
-- **Speech** — The Home speaker button, Voice settings, and Settings share `deskReadReplies`, a device preference that defaults to off. `recordTurn` reads ordinary replies only when enabled, the mic is off, and the assistant is awake and outside Quiet mode. `DeskPerformer` looks for an installed speech voice named Hatsune Miku and otherwise raises the pitch of a system voice. No Miku voice bank is bundled.
+- **Speech** — The Home speaker button, Voice settings, and Settings share `deskReadReplies`, a device preference that defaults to off. `recordTurn` reads ordinary replies only when enabled, the mic is off, and the assistant is awake and outside Quiet mode. `DeskPerformer` looks for an installed speech voice named Hatsune Miku and otherwise raises the pitch of a system voice. Heart is the default on supported devices without a saved voice selection. System handles unsupported devices. On Apple silicon devices running 26.6 or later (excluding Simulator), Home Voice and Settings share device-wide Bella (Miku-inspired, adjustable pitch) and Heart (natural) options with adjustable speed. First use downloads Kokoro English assets through FluidAudio. Speech is synthesized locally. Home can preview a fictional phrase even with automatic read-aloud off. Quiet mode, sleep and the active mic block previews. Changing voices or profiles stops pending playback. Synthesis errors fall back to System. No official Miku voice bank is bundled.
 - **Playback exceptions** — Explicit song requests and the pod bay joke can play with spoken replies off. They stop microphone capture before playback. Quiet mode suppresses both. Face Lab previews the expressions without playing the audio.
 
 ### Home commands
@@ -66,6 +66,8 @@ Merged from the working copy of [the earlier map](claude/feature-map.md). Earlie
 | “Turn on voice” or “Turn off voice” | Changes spoken replies. Enabling replies stops microphone capture. |
 | “Heart eyes” or 😍 | Pulsing pink hearts |
 | “Open the pod bay doors” | Red eyes and a refusal addressed to the selected profile |
+| “Hello Teto” or “Yay Teto” | With read-aloud enabled, play a device-wide WAV imported in Voice settings or use the selected speech voice. Voice requests stop capture before audible playback. No Synthesizer V content ships with the app. |
+| “I thinking Miku” or “I’m thinking Miku” | Humming animation for the imported Miku WAV duration, falling back to a four-second hum modeled on Heart, following the Miku intro pickup and first phrase at 127 BPM in `MikuHum.wav` |
 | “Hum Daisy Bell” | Humming animation and `DaisyHum.wav` (6.44 seconds) |
 | “Hum Ievan Polkka” or “Hum Levan Polka” | Humming animation and `PolkkaHum.wav` (6.72 seconds) |
 
@@ -136,6 +138,25 @@ The following scenarios are requirements. See the checkpoint report for executed
 - Dependencies to inspect: case context, AI services, prompts, draft editor and persistence.
 - Verification: synthetic cases with missing vitals, negated symptoms, uncertain diagnoses, conflicting information and medication details. Confirm no unsupported findings, diagnoses, doses or procedures. Confirm drafts require human review and edits persist appropriately.
 
+### Clinical dictation and coding commands
+
+In Home chat, say “Start a note” and wait for the prompt. Dictate the visit in one message. Label each code with CPT or ICD-10. Commands can come before, during or after the clinical story.
+
+> Patient has cough. Add CPT code 99214. Patient reports symptoms are worse at night. Add ICD-10 code R05.9.
+
+| Part of the fictional message | Destination |
+|---|---|
+| Cough and symptoms worsening at night | The HPI keeps both details. The ROS can select cough. |
+| Add CPT code 99214 | The CPT section and plan record a draft for review. |
+| Add ICD-10 code R05.9 | The app checks the exact code locally before attaching an ICD-10-CM reference. |
+
+The app removes recognized coding instructions before drafting the title, chief complaint, HPI, past history and ROS. A code alone does not establish a symptom or exam finding. A standalone “Add CPT 99214” edits the open case in the active profile. It cannot start a visit by itself.
+
+- **Multiple codes.** Repeat the label for each code. The app keeps distinct codes and skips duplicates.
+- **Speech variations.** The parser accepts “at CPT code” and joins a spaced ICD value such as “E 11.9” before lookup.
+- **Unclear input.** If the app can isolate an unclear value, it saves the visit and asks for the affected code again. If the command boundary or intent is unclear, it holds the editable message without saving. Check the draft before use.
+- **Evidence.** On 2026-12-17, all 38 MIX checks in `Tests/Clinical/Drafts.swift` passed on `main` at `b0970a8` plus working changes. A temporary in-memory SwiftData check covered six fictional saves and one cancellation. Live microphone behavior still needs device confirmation.
+
 ## DOC-002 — Clinical cases
 - Purpose: organize case-specific information and associate relevant documentation.
 - Expected behavior: maintain correct case identity and prevent accidental context mixing when switching cases.
@@ -149,6 +170,8 @@ The following scenarios are requirements. See the checkpoint report for executed
 - Verification: exercise supported create, edit, complete and delete operations; confirm persistence and profile isolation. Treat reminders and scheduling as unconfirmed until inspected.
 
 ## VOICE-001 — Dictation and transcription
+- **Home microphone.** `HomeSpeech.swift` filters quieter audio by sound level. Nearby voices can still trigger capture. The app cannot identify the speaker.
+- **Home chat.** `ContentView.swift` routes typed and recognized text through `PracticeNoteChatDraft.swift`. `HomePracticeNoteController.swift` saves the active profile’s draft. See [Clinical dictation and coding commands](#clinical-dictation-and-coding-commands).
 - Purpose: convert speech into editable text for supported workflows.
 - Expected behavior: clear recording state, explicit microphone permission, correct start/stop/cancel handling and recoverable errors. Preserve clinical wording; do not silently convert uncertain transcription into clinical facts.
 - Dependencies to inspect: audio capture, transcription provider, Argmax integration where present, model resources and permissions.

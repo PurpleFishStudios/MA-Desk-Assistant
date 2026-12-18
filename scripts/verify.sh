@@ -51,27 +51,28 @@ else
         block "Restore readable ICD10CM SQLite resource at $db"
     fi
 fi
-if [[ -s $lock ]] && grep -q '"argmax-oss-swift"' "$lock" && grep -q '"swift-argument-parser"' "$lock"; then
+if [[ -s $lock ]] && grep -q '"fluidaudio"' "$lock" && grep -q '"argmax-oss-swift"' "$lock" && grep -q '"swift-argument-parser"' "$lock"; then
+    pinCount=$(grep -c '"identity"' "$lock")
     cache=""
     for candidate in "${MA_SOURCE_PACKAGES:-}" "$HOME"/Library/Developer/Xcode/DerivedData/MADeskAssistant-*/SourcePackages; do
         [[ -n $candidate && -d $candidate/checkouts ]] || continue
         matches=0
-        for i in 0 1; do
+        for ((i=0; i<pinCount; i++)); do
             name=$(plutil -extract pins.$i.identity raw -o - "$lock") || break
             revision=$(plutil -extract pins.$i.state.revision raw -o - "$lock") || break
             [[ -d "$candidate/checkouts/$name/.git" ]] || break
             [[ $(git -C "$candidate/checkouts/$name" rev-parse HEAD) == "$revision" ]] || break
             matches=$((matches+1))
         done
-        if [[ $matches == 2 ]]; then cache=$candidate; break; fi
+        if [[ $matches == "$pinCount" ]]; then cache=$candidate; break; fi
     done
     if [[ -n $cache ]]; then
-        report PASS "Both locked revisions present in $cache"
+        report PASS "All $pinCount locked revisions present in $cache"
     else
-        block "Set MA_SOURCE_PACKAGES to an existing Xcode SourcePackages directory matching both revisions in $lock"
+        block "Set MA_SOURCE_PACKAGES to an existing Xcode SourcePackages directory matching all revisions in $lock"
     fi
 else
-    block "Restore tracked lockfile with Argmax and Argument Parser at $lock"
+    block "Restore tracked lockfile with Argmax, FluidAudio and Argument Parser at $lock"
 fi
 if run swiftc -version; then
     if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/{PracticeVitals,PracticeCPTLibrary,PracticeCodeSuggester,StudentEncounter}.swift claude/tests/main.swift -o "$tmp/tests" && run "$tmp/tests"; then

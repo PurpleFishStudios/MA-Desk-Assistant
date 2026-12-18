@@ -3,6 +3,21 @@ import Foundation
 import Observation
 import Speech
 
+// A single input tap owns this gate. A short release time preserves
+// softer syllables without letting a single noise open the entire turn.
+nonisolated final class HomeTurnGate {
+    private var remaining = 0.0
+    private let threshold: Double
+
+    init(threshold: Double) { self.threshold = threshold }
+
+    func accepts(_ db: Double, duration: Double) -> Bool {
+        if db > threshold { remaining = 0.6 }
+        defer { remaining = max(0, remaining - duration) }
+        return remaining > 0
+    }
+}
+
 @MainActor
 @Observable
 final class HomeSpeech {
@@ -165,9 +180,11 @@ final class HomeSpeech {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             stop(reason: "No usable microphone input."); return
         }
+        let gate = HomeTurnGate(threshold: soundThresholdDB)
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
-            request.append(buffer)
             let db = Self.decibels(buffer)
+            let duration = Double(buffer.frameLength) / buffer.format.sampleRate
+            if gate.accepts(db, duration: duration) { request.append(buffer) }
             Task { @MainActor [weak self] in
                 guard let self, self.sessionID == id, !self.isFinalizing else { return }
                 self.inputLevel = min(1, max(0, pow(10, db / 20) * 14))

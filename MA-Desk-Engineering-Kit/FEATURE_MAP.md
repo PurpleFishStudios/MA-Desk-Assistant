@@ -7,7 +7,7 @@ This document provides a shared vocabulary for Sebastian and coding agents. It d
 - Repository: https://github.com/PurpleFishStudios/MA-Desk-Assistant
 - Platforms: macOS and iPadOS (verify supported targets in Xcode).
 - Architecture direction: local-first clinical desk assistant.
-- Status: preliminary map based on prior project descriptions. Current source files, branch, commit, implementation status and test coverage have not been audited for this document.
+- Status: preliminary map based on prior project descriptions. The mixed dictation entry records a focused source and test review. Other features still need a full audit.
 
 Before editing a feature, inspect the repository, identify its actual source files and tests, and record the branch and commit. Do not invent paths or mark features verified without evidence.
 
@@ -17,10 +17,10 @@ Before editing a feature, inspect the repository, identify its actual source fil
 |---|---|---|
 | HOME-001 | Home assistant | Previously reported; reverify |
 | ICD-010 | ICD-10-CM reference and search | Previously tested; reverify |
-| DOC-001 | SOAP note drafting | Project scope; inspect implementation |
+| DOC-001 | SOAP note drafting | Mixed dictation checks passed, device confirmation pending |
 | DOC-002 | Clinical cases | Project scope; inspect implementation |
 | TASK-001 | Clinical tasks | Project scope; inspect implementation |
-| VOICE-001 | Dictation and transcription | Project scope; inspect implementation |
+| VOICE-001 | Dictation and transcription | Home routing checked, live audio confirmation pending |
 | AI-001 | Local AI and model management | Project scope; inspect implementation |
 | PROFILE-001 | User profiles | Project scope; inspect implementation |
 | DATA-001 | Local persistence | Project scope; inspect implementation |
@@ -53,6 +53,25 @@ Before editing a feature, inspect the repository, identify its actual source fil
 - Dependencies to inspect: case context, AI services, prompts, draft editor and persistence.
 - Verification: synthetic cases with missing vitals, negated symptoms, uncertain diagnoses, conflicting information and medication details. Confirm no unsupported findings, diagnoses, doses or procedures. Confirm drafts require human review and edits persist appropriately.
 
+### Clinical dictation and coding commands
+
+In Home chat, say “Start a note” and wait for the prompt. Dictate the visit in one message. Label each code with CPT or ICD-10. Commands can come before, during or after the clinical story.
+
+> Patient has cough. Add CPT code 99214. Patient reports symptoms are worse at night. Add ICD-10 code R05.9.
+
+| Part of the fictional message | Destination |
+|---|---|
+| Cough and symptoms worsening at night | The HPI keeps both details. The ROS can select cough. |
+| Add CPT code 99214 | The CPT section and plan record a draft for review. |
+| Add ICD-10 code R05.9 | The app checks the exact code locally before attaching an ICD-10-CM reference. |
+
+The app removes recognized coding instructions before drafting the title, chief complaint, HPI, past history and ROS. A code alone does not establish a symptom or exam finding. A standalone “Add CPT 99214” edits the open case in the active profile. It cannot start a visit by itself.
+
+- **Multiple codes.** Repeat the label for each code. The app keeps distinct codes and skips duplicates.
+- **Speech variations.** The parser accepts “at CPT code” and joins a spaced ICD value such as “E 11.9” before lookup.
+- **Unclear input.** If the app can isolate an unclear value, it saves the visit and asks for the affected code again. If the command boundary or intent is unclear, it holds the editable message without saving. Check the draft before use.
+- **Evidence.** On 2026-12-17, all 38 MIX checks in `Tests/Clinical/Drafts.swift` passed on `main` at `b0970a8` plus working changes. A temporary in-memory SwiftData check covered six fictional saves and one cancellation. Live microphone behavior still needs device confirmation.
+
 ## DOC-002 — Clinical cases
 - Purpose: organize case-specific information and associate relevant documentation.
 - Expected behavior: maintain correct case identity and prevent accidental context mixing when switching cases.
@@ -66,6 +85,8 @@ Before editing a feature, inspect the repository, identify its actual source fil
 - Verification: exercise supported create, edit, complete and delete operations; confirm persistence and profile isolation. Treat reminders and scheduling as unconfirmed until inspected.
 
 ## VOICE-001 — Dictation and transcription
+- **Home microphone.** `HomeSpeech.swift` filters quieter audio by sound level. Nearby voices can still trigger capture. The app cannot identify the speaker.
+- **Home chat.** `ContentView.swift` routes typed and recognized text through `PracticeNoteChatDraft.swift`. `HomePracticeNoteController.swift` saves the active profile’s draft. See [Clinical dictation and coding commands](#clinical-dictation-and-coding-commands).
 - Purpose: convert speech into editable text for supported workflows.
 - Expected behavior: clear recording state, explicit microphone permission, correct start/stop/cancel handling and recoverable errors. Preserve clinical wording; do not silently convert uncertain transcription into clinical facts.
 - Dependencies to inspect: audio capture, transcription provider, Argmax integration where present, model resources and permissions.

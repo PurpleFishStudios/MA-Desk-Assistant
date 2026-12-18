@@ -165,8 +165,24 @@ enum HomePracticeNoteController {
         modelContext: ModelContext,
         lookup: HomeICDLookup
     ) async throws -> String {
+        guard !narrative.holdForReview else { return "Review the dictation before saving. Nothing was saved." }
         let fields = PracticeNoteTemplate.make(from: narrative)
-        let attachment = try await references(for: narrative.codingTerms, lookup: lookup, exactCode: false)
+        var attachment = ICDReferenceLookup(matches: [], note: nil)
+        var pending = narrative.unclearCodes
+        if narrative.diagnoses.isEmpty && !pending.contains("ICD-10") {
+            attachment = try await references(for: narrative.codingTerms, lookup: lookup, exactCode: false)
+        } else {
+            for code in narrative.diagnoses {
+                try Task.checkCancellation()
+                let lookupResult = try await references(for: [code], lookup: lookup, exactCode: true)
+                guard let match = lookupResult.matches.first,
+                      match.code.filter({ $0 != "." }) == code.filter({ $0 != "." }) else {
+                    pending.append("ICD-10 \(code)")
+                    continue
+                }
+                if !attachment.matches.contains(match) { attachment.matches.append(match) }
+            }
+        }
         try Task.checkCancellation()
 
         let identifier = "CHAT-\(UUID().uuidString.prefix(8))"
@@ -186,7 +202,7 @@ enum HomePracticeNoteController {
         // Visit type is a guess from the chat wording; vitals are only values the chat stated.
         item.visitType = narrative.visitType.rawValue
         item.vitalsData = PracticeVitalsStore.save(narrative.vitals)
-        if let stated = narrative.statedCPT {
+        for stated in narrative.procedures {
             _ = upsertCPT(stated, on: item)
         }
         item.updatedAt = .now
@@ -215,9 +231,11 @@ enum HomePracticeNoteController {
             \(attachment.note ?? "Confirm each code before you submit. Remove one with “Remove ICD \(attachment.matches[0].code)”.")
             """
         }
-        let cptLine = narrative.statedCPT == nil
-            ? "No CPT code was chosen. The plan lists office-visit ranges to review."
-            : "CPT \(narrative.statedCPT?.code ?? "") was copied from the chat into the plan as a draft, not as a final billing code."
+        let cptLine = narrative.procedures.isEmpty
+            ? "No CPT code was chosen."
+            : "CPT drafts for review — \(narrative.procedures.map(\.code).joined(separator: ", "))."
+        let followUp = pending.isEmpty ? "" :
+            "\nI couldn't confirm \(pending.joined(separator: ", ")). Say “Add CPT” or “Add ICD 10” followed by the corrected code."
         let visitLine = narrative.visitType == .notSet
             ? "Visit type: not chosen. Pick episodic, well, or chronic follow-up in Practice Cases."
             : "Visit type: \(narrative.visitType.title), guessed from the chat. Change it in Practice Cases if it is wrong."
@@ -233,7 +251,7 @@ enum HomePracticeNoteController {
             ? "No past history was stated. Add it under Past Medical History in Practice Cases."
             : "Past Medical History: “\(statedHistory)”, copied from the chat. Add medications, allergies, surgeries, and immunizations there."
         return """
-        Saved a fictional practice note for \(profileName).
+        Saved a fictional practice note for \(profileName).\(followUp)
 
         Case: \(item.title)
         Identifier: \(item.identifier)

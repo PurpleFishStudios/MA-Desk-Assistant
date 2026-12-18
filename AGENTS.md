@@ -27,6 +27,13 @@ Prefer enforceable tests, types and architectural constraints to additional pros
 - docs/CHANGELOG.md: verified changes.
 - docs/skills/: reusable workflows; invoke the relevant workflow explicitly. These are reference documents, not automatically registered Codex skills.
 
+## MA Desk tasks
+Resolve paths from the repository root. Read the matching workflow directly even when plugins are unavailable or stale. These files are the project copies of the three local plugin instructions.
+
+- Before edits, follow [Start](docs/skills/ma-desk-start/SKILL.md).
+- For a defect or process correction, also follow [Lock in a fix](docs/skills/ma-desk-lock-in-fix/SKILL.md).
+- After changes, follow [Verify](docs/skills/ma-desk-verify/SKILL.md). For review-only requests, use [Code review](docs/skills/code-review.md) without editing.
+
 ## Repository checkpoints
 Use the root FEATURE_MAP.md as the working index. Preserve the historical Claude map and checkpoint notes. Before edits, show the outcome, files, acceptance checks, profile impact and approval boundaries. Run scripts/verify.sh and report each result separately. Use independent diff review and a fictional device walkthrough for behavior changes. Only Sebastian confirms manual feature verification.
 ## One-way doors (stop and get explicit approval)

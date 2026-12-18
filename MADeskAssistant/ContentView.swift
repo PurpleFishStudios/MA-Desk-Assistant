@@ -6,15 +6,30 @@ import SwiftData
 enum DeskSong: String {
     case daisy = "DaisyHum"
     case polkka = "PolkkaHum"
+    case miku = "MikuHum"
 
     static func requested(in input: String) -> Self? {
         let phrase = input.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if phrase.range(of: #"^i(?:['’]?m| am)?\s+thinking[ ,]+miku$"#, options: .regularExpression) != nil { return .miku }
         if phrase.range(of: #"^((hum|sing|play) )?(ievan|levan|ivan|eva[n]?) polkk?a$"#, options: .regularExpression) != nil { return .polkka }
         return ["hum daisy bell", "hum daisy", "sing daisy bell", "daisy bell", "hum a tune"].contains(phrase) ? .daisy : nil
     }
 
-    var duration: Double { self == .polkka ? 6.72 : 6.44 }
-    var caption: String { self == .polkka ? "♫ Ievan Polkka ♫" : "♫ Daisy, Daisy… ♫" }
+    var duration: Double {
+        switch self {
+        case .daisy: 6.44
+        case .polkka: 6.72
+        case .miku: 4
+        }
+    }
+
+    var caption: String {
+        switch self {
+        case .daisy: "♫ Daisy, Daisy… ♫"
+        case .polkka: "♫ Ievan Polkka ♫"
+        case .miku: DeskClip.miku.caption
+        }
+    }
 }
 
 enum CharacterState: String {
@@ -31,6 +46,15 @@ enum CharacterState: String {
     case confused
     case shocked
     case cute, hearts, refusal, humming
+
+    var resetsForTyping: Bool {
+        switch self {
+        case .happy, .cute, .hearts, .confused, .angry, .shocked, .error, .alert:
+            true
+        case .idle, .thinking, .speaking, .sleeping, .quiet, .listening, .humming, .refusal:
+            false
+        }
+    }
 
     /// Lets you ask for a face in chat, e.g. "show me your angry face",
     /// "make a confused face", or just "look shocked". Deliberately strict:
@@ -1686,6 +1710,7 @@ struct ContentView: View {
     @State private var showCaseBrowser = false
     @State private var showVoiceSettings = false
     @State private var performer = DeskPerformer()
+    @AppStorage("deskVoice") private var replyVoice = DeskVoice.defaultVoice
     @AppStorage("deskReadReplies") private var readReplies = false
     @State private var speech = HomeSpeech()
     @State private var homeVisible = false
@@ -1748,6 +1773,10 @@ struct ContentView: View {
             // onDisappear clears the model's short memory. The thread itself
             // lives on AssistantViewModel, so pick up its latest turn again.
             restoreChatMemory()
+        }
+        .onChange(of: replyVoice) { _, _ in performer.stop() }
+        .onChange(of: assistant.isSleeping) { _, asleep in
+            if asleep { performer.stop() }
         }
         .onChange(of: readReplies) { _, enabled in
             if !enabled { performer.stop() }
@@ -2293,6 +2322,12 @@ struct ContentView: View {
             Toggle("Read replies aloud when the mic is off", isOn: $readReplies)
                 .toggleStyle(.switch)
                 .font(.caption)
+            DeskVoiceSettings()
+            Button("Preview reply voice") {
+                performer.speak("Hi! Your desk is ready. Would you like to start a practice case?")
+            }
+            .disabled(assistant.isQuietMode || assistant.isSleeping || speech.isListening)
+            .font(.caption)
             Toggle("Send Home voice messages after a pause", isOn: $sendVoiceAfterPause)
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.85))
@@ -2308,7 +2343,8 @@ struct ContentView: View {
             Text("Sound threshold: \(speech.soundThresholdDB, specifier: "%.0f") dBFS")
                 .font(.caption)
             Slider(value: Binding(get: { speech.soundThresholdDB }, set: { speech.soundThresholdDB = $0 }), in: -60 ... -25, step: 1)
-            Text("Less-negative thresholds ignore more quiet sound but can miss quiet speech. Background noise can delay completion. Wait for finalization before speaking again.")
+                .disabled(speech.isListening)
+            Text("Move toward −25 dBFS to ignore quieter voices before you speak. Nearby voices can still trigger commands or mix with your speech. The mic cannot identify you.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
@@ -2541,10 +2577,10 @@ struct ContentView: View {
     /// Moves a finished turn into this profile's thread and into the model's
     /// short memory. Callers have already checked that the reply belongs to
     /// the profile that is active now.
-    private func recordTurn(user: String, reply: String) {
+    private func recordTurn(user: String, reply: String, clip: DeskClip? = nil) {
         if readReplies && !assistant.isQuietMode && !assistant.isSleeping && !speech.isListening
             && ![CharacterState.refusal, .humming].contains(assistant.characterState) {
-            performer.speak(reply)
+            performer.speak(reply, clip: clip)
         }
         chatMemory.remember(user: user, assistant: reply)
         assistant.chatThreads.append(user: user, reply: reply, profileID: assistant.activeProfileID)
@@ -2657,11 +2693,29 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     TextField(
                         chatMemory.awaitingNote ? "Ready when you are. Type the visit." : (compactHome ? "Ask or start a note" : "Ask, follow up, or start a note"),
-                        text: $assistant.commandText
+                        text: Binding(
+                            get: { assistant.commandText },
+                            set: { draft in
+                                guard draft != assistant.commandText else { return }
+                                assistant.commandText = draft
+                                // Programmatically restored drafts must keep their review alert.
+                                guard assistant.characterState.resetsForTyping, !assistant.isSleeping,
+                                      !isGenerating, !speech.isListening, !speech.isStarting else { return }
+                                expressionResetTask?.cancel()
+                                assistant.characterState = .idle
+                            }
+                        )
                     )
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
                     .disabled(speech.isListening || speech.isStarting)
+                    // A successful reply can arrive after typing has already begun.
+                    .onChange(of: isGenerating) { _, generating in
+                        if !generating, assistant.characterState == .happy, !assistant.commandText.isEmpty,
+                           !assistant.isSleeping, !speech.isListening, !speech.isStarting {
+                            assistant.characterState = .idle
+                        }
+                    }
                     .onSubmit {
                         submitHomeInput()
                     }
@@ -2910,19 +2964,27 @@ struct ContentView: View {
             return
         }
 
+        if !chatMemory.awaitingNote, let clip = DeskClip.spokenRequest(input) {
+            assistant.commandText = ""
+            if fromVoice && readReplies && !assistant.isQuietMode { speech.stop() }
+            finishTurn(input, clip.caption, state: .idle, clip: clip)
+            return
+        }
+
         // "Show me your angry face": show the expression, then relax back to idle.
         if !chatMemory.awaitingNote, let expression = CharacterState.requestedExpression(in: input) {
             assistant.commandText = ""
             let song = DeskSong.requested(in: input)
             let reply = song?.caption ?? expressionReply(for: expression)
             finishTurn(input, reply, state: expression)
+            var duration = song?.duration ?? 5
             if !assistant.isQuietMode && (expression == .refusal || expression == .humming) {
                 speech.stop()
-                if let song { performer.hum(song) } else { performer.speak(reply) }
+                if let song { duration = performer.hum(song) } else { performer.speak(reply) }
             }
             expressionResetTask?.cancel()
             expressionResetTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(song?.duration ?? 5))
+                try? await Task.sleep(for: .seconds(duration))
                 guard !Task.isCancelled, assistant.characterState == expression else { return }
                 assistant.characterState = assistant.isSleeping ? .sleeping : .idle
             }
@@ -2932,12 +2994,21 @@ struct ContentView: View {
         // "Start a note" waits. The next sentence is the visit, and only then is a case saved.
         if chatMemory.awaitingNote {
             assistant.commandText = ""
-            if PracticeNoteChatRouter.isWaitingStart(input) || input.count < 12 {
+            let visit = PracticeNoteChatRouter.narrative(from: input)
+            if visit.holdForReview {
+                holdCodingRequest(input)
+                return
+            }
+            let repeatedStart = PracticeNoteChatRouter.isWaitingStart(input)
+            if repeatedStart || input.count < 12 {
+                if !repeatedStart {
+                    assistant.commandText = input
+                }
                 finishTurn(input, "Ready when you are. Tell me the visit in the next message, or say “clear” to stop.", state: .idle)
                 return
             }
             chatMemory.finishNoteIntake()
-            beginPracticeNote(.start(PracticeNoteChatRouter.narrative(from: input)), user: input)
+            beginPracticeNote(.start(visit), user: input)
             return
         }
 
@@ -3040,10 +3111,10 @@ struct ContentView: View {
         }
     }
 
-    private func finishTurn(_ user: String, _ reply: String, state: CharacterState) {
+    private func finishTurn(_ user: String, _ reply: String, state: CharacterState, clip: DeskClip? = nil) {
         assistant.responseText = reply
         assistant.characterState = state
-        recordTurn(user: user, reply: reply)
+        recordTurn(user: user, reply: reply, clip: clip)
     }
 
     private func applyConversation(_ intent: HomeTurnIntent, user: String) {
@@ -3252,8 +3323,17 @@ struct ContentView: View {
         }
     }
 
+    private func holdCodingRequest(_ input: String) {
+        speech.stop()
+        assistant.commandText = input
+        finishTurn(input, "Check the coding request. Nothing was saved. Review the editable message. Include the visit and label each code, for example “Patient has cough. Add CPT 99214.”", state: .alert)
+    }
+
     private func beginPracticeNote(_ action: PracticeNoteChatAction, user: String) {
         switch action {
+        case .start(let visit) where visit.holdForReview:
+            holdCodingRequest(user)
+            return
         case .explainCPT:
             finishTurn(user, PracticeNoteChatRouter.cptHelp, state: .idle)
             return

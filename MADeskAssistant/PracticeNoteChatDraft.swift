@@ -41,8 +41,14 @@ struct PracticeNoteNarrative: Equatable {
     var concern: String
     var request: String
     var statedExam: String
-    var statedCPT: StatedCPT?
     var raw: String
+    var procedures: [StatedCPT] = []
+    var diagnoses: [String] = []
+    var unclearCodes: [String] = []
+    var holdForReview = false
+    var needsCodingReview: Bool { holdForReview || !unclearCodes.isEmpty }
+    var statedCPT: StatedCPT? { procedures.first }
+    var requestedICD: String? { diagnoses.first }
     /// Vital signs typed in the chat, such as "BP 128/82, HR 88".
     var vitals: PracticeVitals = .empty
     /// A guess from words such as "annual physical" or "f/u". The student can change it.
@@ -141,10 +147,14 @@ enum PracticeNoteChatRouter {
         if let remainder = remainder(after: startPrefixes, in: text, source: source) {
             return .start(narrative(from: remainder))
         }
+        if containsCodingRequest(source), source.range(of: visitCue, options: .regularExpression) != nil {
+            return .start(narrative(from: source))
+        }
         if let code = firstCapture(#"^(?:please\s+)?(?:remove|delete)\s+(?:the\s+)?cpt(?:\s+code)?\s+#?([0-9]{5})\b"#, in: text), !code.isEmpty {
             return .removeCPT(code)
         }
-        if let stated = statedCPT(in: text, pattern: #"^(?:please\s+)?(?:add|attach)\s+(?:a\s+)?cpt(?:\s+code)?\s+#?([0-9]{5})(?:[- ]([0-9]{2}))?(?:\s*[-—:]\s*|\s+)?(.*)$"#) {
+        if let stated = statedCPT(in: text, pattern: #"^(?:please\s+)?(?:add|attach)\s+(?:a\s+)?cpt(?:\s+code)?\s+#?([0-9]{5})(?![0-9])(?:[- ]([0-9]{2}))?(?:\s*[-—:]\s*|\s+)?(.*)$"#) {
+            if containsCodingRequest(stated.description) { return .explainCPT }
             return .addCPT(stated)
         }
         if text.range(of: #"^(?:please\s+)?(?:add|attach)\s+(?:a\s+)?cpt\b"#, options: .regularExpression) != nil {
@@ -162,9 +172,13 @@ enum PracticeNoteChatRouter {
             source: source
         ) {
             let cleaned = term
+                .replacingOccurrences(of: #"^([a-zA-Z])\s+(?=[0-9])"#, with: "$1", options: .regularExpression)
                 .replacingOccurrences(of: #"\s+to\s+(?:the\s+)?(?:note|case|chart)$"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            if cleaned.isEmpty || cleaned == "code" || cleaned == "a code" {
+            if cleaned.isEmpty || ["code", "a code"].contains(cleaned.lowercased()) ||
+                containsCodingRequest(cleaned) ||
+                (cleaned.contains(where: { $0.isNumber }) &&
+                 cleaned.range(of: #"^[A-Za-z][0-9][A-Za-z0-9](?:\.?[A-Za-z0-9]{1,4})?$"#, options: .regularExpression) == nil) {
                 return .explainICD
             }
             return .addICD(cleaned)
@@ -196,7 +210,7 @@ enum PracticeNoteChatRouter {
         if requestsNewCase(input) { return true }
         guard case .start(let narrative)? = action(for: input) else { return false }
         let raw = narrative.raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        return raw.isEmpty
+        return raw.isEmpty && !narrative.needsCodingReview
     }
 
     /// A sentence that already tells the visit, so it can open a note instead of editing one.
@@ -285,8 +299,94 @@ enum PracticeNoteChatRouter {
         return rest
     }
 
+    static func containsCodingRequest(_ input: String) -> Bool {
+        input.range(of: #"(?i)\b(?:icd(?:[- ]?10)?|cpt)\b"#, options: .regularExpression) != nil
+    }
+
+    private static let visitCue = #"(?i)\b(?:(?:patient|pt)\s+(?:has|is|reports|with)|complaining of|complains of|chief complaint|here for|present(?:s|ing) with|year[- ]old|y/o)\s+\w+"#
+
+    private struct Dictation {
+        var text = ""
+        var procedures: [StatedCPT] = []
+        var diagnoses: [String] = []
+        var unclear: [String] = []
+        var hold = false
+    }
+
+    // Consume only the labelled value. Text between two commands belongs
+    // to the encounter, including words after the last code.
+    private static func splitDictation(_ input: String) -> Dictation {
+        let marker = #"(?i)\b(?:and\s+)?(?:please\s+)?(?:(?:add|attach|at)\s+)?(?:an?\s+)?(icd(?:[- ]?10(?:[- ]cm)?)?|cpt)\b(?:\s+code\b)?[\s:#]*"#
+        guard let regex = try? NSRegularExpression(pattern: marker) else {
+            return Dictation(text: input, hold: true)
+        }
+        let matches = regex.matches(in: input, range: NSRange(input.startIndex..., in: input))
+        guard !matches.isEmpty else {
+            let bare = #"(?i)^\s*(?:add\s+)?(?:[a-z]\s*[0-9][a-z0-9](?:\.?[a-z0-9]{1,4})?|[0-9]{5})[.?!]?$"#
+            return Dictation(text: input, hold: input.range(of: bare, options: .regularExpression) != nil)
+        }
+
+        var result = Dictation()
+        var cursor = input.startIndex
+        var parts: [String] = []
+        for (index, match) in matches.enumerated() {
+            guard let label = Range(match.range, in: input), let kind = Range(match.range(at: 1), in: input) else {
+                return Dictation(text: input, hold: true)
+            }
+            let before = String(input[cursor..<label.lowerBound])
+            parts.append(before)
+            let end = matches.dropFirst(index + 1).first.flatMap { Range($0.range, in: input)?.lowerBound } ?? input.endIndex
+            let rest = input[label.upperBound..<end]
+            let isCPT = input[kind].lowercased() == "cpt"
+            let pattern = isCPT
+                ? #"^[0-9]{5}(?:-[0-9]{2})?(?![\w-]|\.\d)"#
+                : #"(?i)^[a-z]\s*[0-9][a-z0-9](?:\.?[a-z0-9]{1,4})?(?![\w-]|\.\d)"#
+            if let range = rest.range(of: pattern, options: .regularExpression) {
+                let code = rest[range].filter { !$0.isWhitespace }.uppercased()
+                if isCPT {
+                    let entry = StatedCPT(code: code, description: "")
+                    if !result.procedures.contains(entry) { result.procedures.append(entry) }
+                } else if !result.diagnoses.contains(code) {
+                    result.diagnoses.append(code)
+                }
+                cursor = range.upperBound
+            } else {
+                // Never guess an O/zero substitution. Only discard tokens
+                // clearly shaped like a code. Keep ambiguous prose editable.
+                let malformed = #"(?i)^(?:[a-z]{1,2}\s*)?[0-9]+(?:\.[0-9]+)?\b"#
+                cursor = rest.range(of: malformed, options: .regularExpression)?.upperBound ?? label.upperBound
+                result.unclear.append(isCPT ? "CPT" : "ICD-10")
+                if cursor == label.upperBound && !rest.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty {
+                    result.hold = true
+                }
+            }
+            let trailing = input[cursor..<end]
+            // A split number may be a continuation of the code. Never file
+            // the rest of its digits as part of the patient's complaint.
+            if trailing.range(of: #"^\s*\.?\s*\d"#, options: .regularExpression) != nil,
+               trailing.range(of: #"(?i)^\s*\.?\s*\d{1,3}[- ]+years?[- ]old\b"#, options: .regularExpression) == nil {
+                result.hold = true
+            }
+            let ambiguous = #"(?i)^[\s,;.]*(?:(?:and|or)\s+)?(?:[0-9]{5}\b|[a-z]\s*\d[0-9a-z](?:\.?[0-9a-z]{1,4})?\b|cancel\b|scratch that\b|instead\b|do not add\b|don't add\b)"#
+            if trailing.range(of: ambiguous, options: .regularExpression) != nil { result.hold = true }
+            let unsafe = #"(?i)\b(?:remove|delete|without|skip|not|never|avoid|don['’]?t|what|which|should|maybe|possibly|cancel|instead|exclude|omit)\b|\b(?:no|deny|denies)\s*$"#
+            if before.range(of: unsafe, options: .regularExpression) != nil { result.hold = true }
+        }
+        parts.append(String(input[cursor...]))
+        result.text = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .joined(separator: " ")
+            .replacingOccurrences(of: #"\s+([.,;])"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"[.,;]{2,}"#, with: ".", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;")))
+        if result.text.range(of: visitCue, options: .regularExpression) == nil || input.contains("?") {
+            result.hold = true
+        }
+        return result
+    }
+
     static func narrative(from remainder: String) -> PracticeNoteNarrative {
-        let original = remainder.trimmingCharacters(in: .whitespacesAndNewlines)
+        let split = splitDictation(remainder.trimmingCharacters(in: .whitespacesAndNewlines))
+        let original = split.text
         let lowered = original.lowercased()
         var history = ""
         var concern = ""
@@ -297,6 +397,11 @@ enum PracticeNoteChatRouter {
         if markers.isEmpty {
             concern = trimClause(original)
         } else {
+            // An exam marker can follow a plain-language complaint. Preserve
+            // that opening clause instead of falling back to the entire exam.
+            if let first = markers.first, first.kind == .exam {
+                concern = trimClause(String(original[..<first.markerStart]))
+            }
             for index in markers.indices {
                 let start = markers[index].valueStart
                 let end = index + 1 < markers.count ? markers[index + 1].markerStart : lowered.endIndex
@@ -304,7 +409,7 @@ enum PracticeNoteChatRouter {
                 let slice = trimClause(String(original[start..<end]))
                 switch markers[index].kind {
                 case .history: history = slice
-                case .concern: concern = slice
+                case .concern: concern = [concern, slice].filter { !$0.isEmpty }.joined(separator: ". ")
                 case .request: request = slice
                 case .exam: statedExam = slice
                 }
@@ -329,8 +434,11 @@ enum PracticeNoteChatRouter {
             concern: cleanConcern,
             request: request,
             statedExam: statedExam,
-            statedCPT: statedCPT(in: original, pattern: #"(?i)\bcpt(?:\s+code)?\s*#?\s*([0-9]{5})(?:[- ]([0-9]{2}))?(?:\s*[-—:]\s*|\s+)?([a-z][^.,;\n]{0,80})?"#),
             raw: original,
+            procedures: split.procedures,
+            diagnoses: split.diagnoses,
+            unclearCodes: split.unclear,
+            holdForReview: split.hold,
             vitals: vitals,
             visitType: visitType(in: lowered, hasConcern: !cleanConcern.isEmpty)
         )
@@ -409,6 +517,7 @@ enum PracticeNoteChatRouter {
             (#"(?<![a-z])hx of\b"#, .history),
             (#"(?<![a-z])hx\b"#, .history),
             (#"(?<![a-z])pmh\b"#, .history),
+            (#"(?<![a-z])(?<!not )(?<!never )present(?:s|ing) with\b"#, .concern),
             (#"(?<![a-z])complaining of\b"#, .concern),
             (#"(?<![a-z])complains of\b"#, .concern),
             (#"(?<![a-z])complaint of\b"#, .concern),
@@ -452,7 +561,10 @@ enum PracticeNoteChatRouter {
         for pattern in patterns {
             guard let term = firstCapture(pattern, in: text, source: source) else { continue }
             let cleaned = term.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            if cleaned.isEmpty || cleaned == "code" || cleaned == "a code" { return nil }
+            if cleaned.isEmpty || ["code", "a code"].contains(cleaned.lowercased()) ||
+                containsCodingRequest(cleaned) ||
+                (cleaned.contains(where: { $0.isNumber }) &&
+                 cleaned.range(of: #"^[A-Za-z][0-9][A-Za-z0-9](?:\.?[A-Za-z0-9]{1,4})?$"#, options: .regularExpression) == nil) { return nil }
             return cleaned
         }
         return nil
@@ -463,7 +575,7 @@ enum PracticeNoteChatRouter {
         let request = stripLead(input.lowercased()
             .replacingOccurrences(of: "’", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))
-        return ["start a case", "start a new case", "let's start a case", "let's start a new case",
+        return ["add a note", "start a case", "start a new case", "let's start a case", "let's start a new case",
             "lets start a case", "lets start a new case"].contains(request)
     }
 
@@ -524,7 +636,7 @@ enum PracticeNoteChatRouter {
     }
 
     private static func age(in text: String) -> Int? {
-        guard let regex = try? NSRegularExpression(pattern: #"\b(\d{1,3})\s*(?:year[- ]old|years[- ]old|yo|y/o|y\.o\.)\b"#),
+        guard let regex = try? NSRegularExpression(pattern: #"\b(\d{1,3})[- ]*(?:year[- ]old|years[- ]old|yo|y/o|y\.o\.)\b"#),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
               let range = Range(match.range(at: 1), in: text),
               let years = Int(text[range]),
@@ -584,7 +696,7 @@ enum PracticeNoteTemplate {
         // Fictional-case and "not a diagnosis" notices stay in the app UI and
         // on every PDF page footer.
         var plan = CPTDraftText.initialBlock
-        if let cpt = narrative.statedCPT {
+        for cpt in narrative.procedures {
             plan = CPTDraftText.add(cpt, to: plan).text
         }
         return PracticeNoteFields(
@@ -675,7 +787,7 @@ enum PracticeNoteTemplate {
     }
 
     private static func ros(for narrative: PracticeNoteNarrative) -> String {
-        let source = narrative.concern.isEmpty ? narrative.raw : narrative.concern
+        let source = narrative.concern.isEmpty ? narrative.request : narrative.concern
         return PracticeTemplateStore.encoded(.ros, matching: source)
     }
 
