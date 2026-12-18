@@ -99,6 +99,16 @@ struct Drafts {
         checks.expect("MIX exam excluded from ROS", PracticeTemplateStore.exportText(from: examFields.ros), "Cough")
         checks.expect("MIX split digits", PracticeNoteChatRouter.narrative(from: "Patient has cough add CPT 99 214").holdForReview, true)
         checks.expect("MIX ICD split decimal", PracticeNoteChatRouter.narrative(from: "Patient has cough add ICD 10 E11. 9").holdForReview, true)
-        checks.finish(expected: 83)
+        checks.expect("Contraction curly", StudentEncounter("Doesn’t have fever.").terms, [])
+        checks.expect("Contraction ROS", PracticeTemplateStore.exportText(from: draft("Doesn't have fever").ros), "")
+        checks.expect("Uncertain text retained", draft("Possible fever").hpi.contains("Possible fever"), true)
+        checks.expect("Subsequent affirmative", PracticeTemplateStore.exportText(from: draft("Possible fever. Cough.").ros), "Cough")
+        checks.expect("Uncertain edit", PracticeNoteChatRouter.action(for: "Patient has possible fever"), nil)
+        checks.expect("Affirmed fever", PracticeTemplateStore.exportText(from: draft("Reports fever").ros), "Fever")
+        for phrase in ["Maybe fever", "Possibly fever", "Does not have fever", "Never had fever"] {
+            checks.expect("Encounter " + phrase, StudentEncounter(phrase).terms, [])
+            checks.expect("ROS " + phrase, PracticeTemplateStore.exportText(from: draft(phrase).ros), "")
+        }
+        checks.finish(expected: 97)
     }
 }

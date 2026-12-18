@@ -3,6 +3,16 @@ Record verified changes only. This kit does not assert a release or a completed 
 
 ## Unreleased
 
+- Mac Home walkthrough. Reproduced a crash during accessibility hierarchy reads. ContentView groups selectable chat text before applying the speaker label. Tests/Window/check.sh guards both message types. In a separate full Mac build, 13 consecutive commands retained focus, including zoom and restore. Front Desk opened with a fresh thread and accepted the next command. User confirmation pending.
+
+- Home keeps the command bar visible and aligns short conversations at the top. The isolated Mac layout test passed at two sizes. See the Mac Home walkthrough above.
+- Profile changes discard Home speech text and reset case selection. Case removal uses only the current profile. Both security scripts pass.
+- ENC-12 and SOAP-09 pass with contraction and uncertainty variants. Clinical drafts passed 97/97.
+
+- Added the CMS October 2026 offline HCPCS Level II snapshot and improved manual ICD search for side-specific index entries. Finder checks pass 30/30 and ICD checks pass 17/17. These include decimal quantities, exclusion of a retired entry, dotted ICD separation and left/right ear searches. Device walkthrough pending.
+
+- Code Finder. The 18 search and phrase checks pass, including EKG, blood draw, reordered CPT terms and rejection of unsupported phrases. All 12 ICD checks pass after retaining short sites and requiring whole-word matches. On-device AI output and the profile walkthrough await manual confirmation.
+
 - Mac window sizing. New windows default to 1,000 × 740 points with a 720 × 540 content minimum. Home dock buttons can fall back to accessible icons. Run `bash Tests/Window/check.sh` for source checks. A synthetic split view using the scene modifiers restored at 760 × 592 after minimization. Full app walkthrough pending.
 
 - Profile isolation. With fictional Alpha and Beta lists, startup, rename and removal previously overwrote Alpha. Recreating Blue reused its ID. Task saves now use the loaded owner, new profiles use UUIDs, and duplicate renames are rejected. Existing IDs are unchanged. Run `bash Tests/Security/check.sh` for eight in-memory checks and source checks for clipboard handling and raw save logging.
@@ -18,3 +28,9 @@ Record verified changes only. This kit does not assert a release or a completed 
 - User-visible effect:
 - Tests and build evidence:
 - Known limitations / migration notes:
+
+### Dosage practice • 2026-12-18 (working tree ad14850)
+Tests/Tools/main.swift covers all 27 fictional solutions and practice grading. An unsupported converter topic produced an empty practice set in a standalone reproduction. The same check passed after falling back to mixed practice. UI confirmation pending.
+
+### Medication tutor • 2026-12-18 (working tree ad14850)
+The quiz initially mapped interim speech to a selectable answer, which could survive a canceled utterance. A source-wiring regression failed before switching to completed turns and passed afterward. Tests/Tools includes that check. Microphone and permission flows still require device testing.

@@ -344,7 +344,7 @@ struct PracticeCasesView: View {
             TextField("Search fake ID or note text", text: $searchText)
                 .textFieldStyle(DeskGlassTextFieldStyle())
 
-            if !cases.isEmpty {
+            if !profileCases.isEmpty {
                 HStack {
                     Button(isSelecting ? "Done Selecting" : "Select Multiple") {
                         isSelecting.toggle()
@@ -582,7 +582,7 @@ struct PracticeCasesView: View {
 
     private func requestDeletion(_ ids: Set<PersistentIdentifier>) {
         let matching = ids.intersection(
-            Set(cases.map(\.persistentModelID))
+            Set(profileCases.map(\.persistentModelID))
         )
 
         guard !matching.isEmpty else { return }
@@ -596,7 +596,8 @@ struct PracticeCasesView: View {
 
         guard !ids.isEmpty else { return }
 
-        let items = cases.filter { ids.contains($0.persistentModelID) }
+        let owned = profileCases
+        let items = owned.filter { ids.contains($0.persistentModelID) }
 
         guard !items.isEmpty else {
             pendingDeletionIDs.removeAll()
@@ -617,7 +618,7 @@ struct PracticeCasesView: View {
             selectedForDeletion.subtract(ids)
             pendingDeletionIDs.removeAll()
 
-            if cases.count == items.count {
+            if owned.count == items.count {
                 isSelecting = false
                 selectedForDeletion.removeAll()
             }

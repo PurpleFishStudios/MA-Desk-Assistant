@@ -38,6 +38,7 @@ struct CPTReferenceView: View {
     var body: some View {
         content
             .navigationTitle("CPT Reference")
+            .onChange(of: query) { selectedCode = nil }
     }
 
     @ViewBuilder

@@ -1,26 +1,27 @@
-# MA Desk Assistant — cloud build check
-#
-# Location in repo: .github/workflows/ma-desk-build.yml
-#
-# What it does: checks out the repo on a GitHub macOS runner, resolves
-# Swift packages, and builds the MADeskAssistant app for the iOS Simulator
-# with code signing turned off. It does not run the app, run tests, or
-# upload anything.
-#
-# Trigger: manual only (Actions tab -> "MA Desk Build" -> "Run workflow").
-# Kept manual on purpose until the ICD10CM package is available inside the
-# repo or as a remote package; until then, package resolution will fail.
-
 name: MA Desk Build
 
 on:
+  push:
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  portable:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify.sh --portable
+
+  # The full build requires the external ICD package.
   build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: portable
     name: Build (iOS Simulator)
     runs-on: macos-26
     timeout-minutes: 45

@@ -24,11 +24,13 @@ echo "Repository: $PWD | Temporary outputs: $tmp"
 run git rev-parse HEAD
 run git status --short
 run git diff --check && report PASS "Tracked diff whitespace" || report FAIL "Review whitespace errors"
+run git diff --cached --check && report PASS "Staged whitespace" || report FAIL "Staged whitespace"
 project=MADeskAssistant.xcodeproj
 lock=$project/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 ready=yes
 icdReady=no
 block() { ready=no; report BLOCKED "$1"; }
+if [[ ${1:-} != --portable ]]; then
 icd=$(sed -n 's/^[[:space:]]*relativePath = "\(.*\)";$/\1/p' "$project/project.pbxproj")
 if [[ -z $icd || $icd == *$'\n'* ]]; then
     block "Cannot identify unique ICD10CM local package in $project/project.pbxproj"
@@ -74,7 +76,28 @@ if [[ -s $lock ]] && grep -q '"fluidaudio"' "$lock" && grep -q '"argmax-oss-swif
 else
     block "Restore tracked lockfile with Argmax, FluidAudio and Argument Parser at $lock"
 fi
+else
+    echo "NOT RUN  Portable mode excludes ICD, package checks, graphical layout and app builds"
+fi
 if run swiftc -version; then
+    for required in Tests/Voice/{Clips,HomeTurnGateChecks,TypingFace}.swift; do
+        [[ -s $required ]] || report FAIL "Missing required suite $required"
+    done
+    for test in Tests/Voice/*.swift; do
+        suite=${test##*/}
+        if run bash scripts/voice-check.sh "${suite%.swift}"; then report PASS "$test"; else report FAIL "$test"; fi
+    done
+    if [[ ${1:-} != --portable ]]; then
+        if run bash Tests/Window/home-layout.sh; then report PASS "Mac Home layout"; else report FAIL "Mac Home layout"; fi
+    fi
+    for guard in Tests/Window/check.sh Tests/Security/profile-boundary.sh Tests/Security/check.sh; do
+        if run bash "$guard"; then report PASS "$guard"; else report FAIL "$guard"; fi
+    done
+    if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/{ClinicalLibrary,ClinicalStudy,DeskConversion,DoseLesson,InfusionStudy,MedicationTutor,InteractionLibrary,DrugLabel,PracticeVitals,CareStudy}.swift Tests/Tools/main.swift -o "$tmp/tools" && run "$tmp/tools" MADeskAssistant/DrugLabels.json; then
+        report PASS "Clinical Tools"
+    else
+        report FAIL "Clinical Tools"
+    fi
     if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/{PracticeVitals,PracticeCPTLibrary,PracticeCodeSuggester,StudentEncounter}.swift claude/tests/main.swift -o "$tmp/tests" && run "$tmp/tests"; then
         count=$(grep -c '^precondition(' claude/tests/main.swift)
         if ((count >= 14)); then
@@ -90,6 +113,12 @@ if run swiftc -version; then
     else
         report FAIL "Clinical drafts"
     fi
+    if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/{PracticeCPTLibrary,FinderRules,HCPCSLibrary}.swift Tests/Clinical/{Checks,Finder}.swift -o "$tmp/finder" && run "$tmp/finder"; then
+        report PASS "Code finder"
+    else
+        report FAIL "Code finder"
+    fi
+    if [[ ${1:-} == --portable ]]; then exit "$result"; fi
     if [[ $icdReady == no ]]; then
         report BLOCKED "ICD regression suite requires local package and database"
     elif run mkdir -p "$tmp/Sources/ReferenceChecks" &&
@@ -104,6 +133,7 @@ if run swiftc -version; then
 else
     report BLOCKED "Select a Swift 6 Xcode toolchain for encounter, draft and ICD checks"
 fi
+[[ ${1:-} == --portable ]] && exit "$result"
 run xcodebuild -version || block "Select full Xcode for builds"
 for sdk in macosx iphonesimulator; do
     dest=platform=macOS

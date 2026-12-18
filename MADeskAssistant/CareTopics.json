@@ -1,0 +1,468 @@
+[
+  {
+    "area": "Dermatology",
+    "title": "Kenalog-10",
+    "aliases": [
+      "kenalog",
+      "triamcinolone",
+      "kenalog 10"
+    ],
+    "group": "Corticosteroid",
+    "body": "Triamcinolone acetonide suspension, 10 mg/mL. The label includes intralesional use for selected skin lesions and intra-articular use. Verify the exact product and route.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=653ec195-0966-478d-be47-6b1ff158e111"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Kenalog-40",
+    "aliases": [
+      "kenalog 40"
+    ],
+    "group": "Corticosteroid",
+    "body": "Triamcinolone acetonide suspension, 40 mg/mL. This label specifies intramuscular or intra-articular use only. Do not substitute it for an intradermal or intralesional preparation.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ce116aa-b330-4da9-9cdd-ba8e6be0c4ad"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Lidocaine",
+    "aliases": [
+      "local anesthetic",
+      "local anesthesia",
+      "xylocaine"
+    ],
+    "group": "Amide local anesthetic",
+    "body": "Used for local or regional anesthesia. A 1% weight/volume solution contains 10 mg/mL and 2% contains 20 mg/mL. Check the actual formulation and additives.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=86083fea-c064-4ef7-e053-2a91aa0ac17c"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Buffered lidocaine",
+    "aliases": [
+      "sodium bicarbonate",
+      "bicarbonate"
+    ],
+    "group": "Buffering",
+    "body": "Sodium bicarbonate changes acidity. Buffering has been studied for reducing pain during lidocaine infiltration. This does not establish a ratio, compatibility or stability for a particular product.",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/25991379/"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Carbocaine",
+    "aliases": [
+      "mepivacaine"
+    ],
+    "group": "Amide local anesthetic",
+    "body": "Carbocaine is mepivacaine. This source describes a dental formulation. Do not assume a dental cartridge is appropriate for dermatology.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=1f2f9e40-e437-4124-97b7-df67dbafd154"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Bupivacaine",
+    "aliases": [
+      "marcaine",
+      "anesthetic mixture",
+      "local anesthetic mixture"
+    ],
+    "group": "Amide local anesthetic",
+    "body": "Used for local or regional anesthesia. The cited label advises against mixing with other local anesthetics. Toxic effects are additive. Do not combine potency limits independently.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=0e552e3a-cf52-4d74-9381-6cc1b29b4c90"
+  },
+  {
+    "area": "Dermatology",
+    "title": "Diphenhydramine injection",
+    "aliases": [
+      "benadryl",
+      "diphenhydramine",
+      "diluted benadryl"
+    ],
+    "group": "Antihistamine",
+    "body": "The injectable label warns against use as a local anesthetic due to tissue necrosis risk. Dilution does not establish safety. Cap or plunger color cannot verify contents.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b6f7426f-157a-43c9-a3d3-9501a65c61c5"
+  },
+  {
+    "area": "Primary care",
+    "title": "Prolia",
+    "aliases": [
+      "denosumab"
+    ],
+    "group": "RANKL inhibitor",
+    "body": "Used for osteoporosis in selected high-risk patients. The labeled route is subcutaneous every six months. An intradermal bleb is not the goal.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=49e5afe9-a0c7-40c4-af9f-f287a80c5c88"
+  },
+  {
+    "area": "Primary care",
+    "title": "Forteo",
+    "aliases": [
+      "teriparatide"
+    ],
+    "group": "Parathyroid hormone analog",
+    "body": "An osteoporosis treatment for selected patients at high fracture risk. Distinguish it from denosumab.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=aae667c5-381f-4f92-93df-2ed6158d07b0"
+  },
+  {
+    "area": "Primary care",
+    "title": "Lorazepam",
+    "aliases": [
+      "ativan"
+    ],
+    "group": "Benzodiazepine",
+    "body": "Ativan is lorazepam, used for anxiety disorders. Prozac is fluoxetine, a different medication.",
+    "control": "IV",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=89057c93-8155-4040-acec-64e877bd2b4c"
+  },
+  {
+    "area": "Primary care",
+    "title": "Testosterone cypionate",
+    "aliases": [
+      "testosterone"
+    ],
+    "group": "Androgen",
+    "body": "Replacement for specific forms of hypogonadism. Testicular atrophy has been reported with androgen abuse. A needle size cannot be chosen by drug name alone.",
+    "control": "III",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f901e2b2-f143-4237-8e95-0d134585490b"
+  },
+  {
+    "area": "Primary care",
+    "title": "Citalopram",
+    "aliases": [
+      "celexa",
+      "citalipram"
+    ],
+    "group": "SSRI",
+    "body": "Used for depression. Delayed or absent ejaculation is a possible adverse effect. Medication changes require prescriber review.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2632b547-2e13-447f-ac85-c774e437d6a8"
+  },
+  {
+    "area": "Primary care",
+    "title": "Fluoxetine",
+    "aliases": [
+      "prozac"
+    ],
+    "group": "SSRI",
+    "body": "Prozac is fluoxetine, an antidepressant. It is distinct from lorazepam.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c88f33ed-6dfb-4c5e-bc01-d8e36dd97299"
+  },
+  {
+    "area": "Primary care",
+    "title": "Albendazole",
+    "aliases": [
+      "albendazol",
+      "albenza"
+    ],
+    "group": "Anthelmintic",
+    "body": "Used for specific parasitic diseases including neurocysticercosis and hydatid disease.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8de337eb-92e1-15b5-e053-2a95a90ac4f1"
+  },
+  {
+    "area": "Primary care",
+    "title": "Ondansetron",
+    "aliases": [
+      "zofran"
+    ],
+    "group": "5-HT3 antagonist",
+    "body": "The injection is used to prevent nausea and vomiting in specific settings including chemotherapy. Route depends on the formulation and indication.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=97713356-f42b-4a67-95f6-561afa68c0c2"
+  },
+  {
+    "area": "Primary care",
+    "title": "Rimegepant",
+    "aliases": [
+      "nurtec",
+      "nurtec odt"
+    ],
+    "group": "CGRP receptor antagonist",
+    "body": "Nurtec ODT is used for acute migraine treatment and prevention of episodic migraine in adults.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=9ef08e09-1098-35cc-e053-2a95a90a3e1d"
+  },
+  {
+    "area": "Primary care",
+    "title": "Ketorolac",
+    "aliases": [
+      "toradol"
+    ],
+    "group": "NSAID",
+    "body": "Short-term treatment of moderately severe acute pain. The systemic label limits total combined treatment to five days in adults.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2a23b0fa-803c-4abb-b588-12cfe83326a9"
+  },
+  {
+    "area": "Primary care",
+    "title": "Ozempic",
+    "aliases": [
+      "semaglutide"
+    ],
+    "group": "GLP-1 receptor agonist",
+    "body": "Semaglutide for type 2 diabetes, among other labeled uses. Verify the product and formulation.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=adec4fd2-6858-4c99-91d4-531f5f2a2d79"
+  },
+  {
+    "area": "Primary care",
+    "title": "Wegovy",
+    "aliases": [
+      "semaglutide"
+    ],
+    "group": "GLP-1 receptor agonist",
+    "body": "Semaglutide for chronic weight management in eligible patients and cardiovascular risk reduction in selected adults with established cardiovascular disease and overweight or obesity.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ee06186f-2aa3-4990-a760-757579d8f77b"
+  },
+  {
+    "area": "Primary care",
+    "title": "Zepbound",
+    "aliases": [
+      "tirzepatide"
+    ],
+    "group": "GIP/GLP-1 receptor agonist",
+    "body": "Tirzepatide for weight management in eligible patients and moderate to severe obstructive sleep apnea in adults with obesity.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=487cd7e7-434c-4925-99fa-aa80b1cc776b"
+  },
+  {
+    "area": "Primary care",
+    "title": "Mounjaro",
+    "aliases": [
+      "tirzepatide"
+    ],
+    "group": "GIP/GLP-1 receptor agonist",
+    "body": "Tirzepatide for type 2 diabetes. Product indications differ from Zepbound.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d2d7da5d-ad07-4228-955f-cf7e355c8cc0"
+  },
+  {
+    "area": "Primary care",
+    "title": "EpiPen",
+    "aliases": [
+      "epinephrine"
+    ],
+    "group": "Adrenergic agonist",
+    "body": "Emergency treatment of severe allergic reactions. On EpiPen the blue part is the safety release and the orange end covers the needle. Follow the device instructions and seek emergency help.",
+    "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=75e96faa-545b-52d6-e053-2991aa0a8fb8"
+  },
+  {
+    "area": "Assessment",
+    "title": "Five vital signs",
+    "aliases": [
+      "vitals",
+      "vital signs",
+      "5 vital signs",
+      "five vitals"
+    ],
+    "group": "Measurements",
+    "body": "This app tracks blood pressure (mmHg), heart rate (beats/min), respiratory rate (breaths/min), temperature (°F) and oxygen saturation (SpO₂, percent). The first four are traditional vital signs. The fifth here is pulse oximetry.",
+    "url": "https://medlineplus.gov/ency/article/002341.htm"
+  },
+  {
+    "area": "Assessment",
+    "title": "Pulse oximetry",
+    "aliases": [
+      "spo2",
+      "oxygen saturation",
+      "pulse oximeter"
+    ],
+    "group": "Measurements",
+    "body": "A pulse oximeter estimates oxygen saturation and pulse. Readings can be inaccurate. Consider symptoms, circulation and measurement conditions.",
+    "url": "https://www.fda.gov/consumers/consumer-updates/pulse-oximeter-basics"
+  },
+  {
+    "area": "Assessment",
+    "title": "A/O × 4",
+    "aliases": [
+      "ao x 4",
+      "a o x 4",
+      "alert and oriented",
+      "ao4",
+      "a o x4"
+    ],
+    "group": "Documentation",
+    "body": "Alert and oriented to person, place, time and situation. Document only the domains actually assessed.",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7120879/"
+  },
+  {
+    "area": "Assessment",
+    "title": "Spirometry",
+    "aliases": [
+      "lung function"
+    ],
+    "group": "Respiratory testing",
+    "body": "Measures airflow and volume during breathing maneuvers. Repeated efforts are used to obtain reliable results.",
+    "url": "https://www.lung.org/lung-health-diseases/lung-procedures-and-tests/spirometry"
+  },
+  {
+    "area": "Assessment",
+    "title": "McMurray test",
+    "aliases": [
+      "mcmurray"
+    ],
+    "group": "Knee exam",
+    "body": "A knee examination maneuver used to assess for a possible meniscus tear. A single finding does not establish the diagnosis.",
+    "url": "https://my.clevelandclinic.org/health/diagnostics/23442-mcmurray-test"
+  },
+  {
+    "area": "Primary care",
+    "title": "Hashimoto disease",
+    "aliases": [
+      "hashimoto",
+      "hashimotos"
+    ],
+    "group": "Thyroid",
+    "body": "Autoimmune thyroid disease that can cause hypothyroidism.",
+    "url": "https://www.niddk.nih.gov/health-information/endocrine-diseases/hashimotos-disease"
+  },
+  {
+    "area": "Primary care",
+    "title": "Klinefelter syndrome",
+    "aliases": [
+      "klinefelter"
+    ],
+    "group": "Endocrinology",
+    "body": "Testicular function may be reduced. Testosterone production is not necessarily absent.",
+    "url": "https://medlineplus.gov/genetics/condition/klinefelter-syndrome/"
+  },
+  {
+    "area": "Primary care",
+    "title": "Mycoplasma genitalium",
+    "aliases": [
+      "mgen",
+      "mycoplasma"
+    ],
+    "group": "Infections",
+    "body": "M. genitalium is sexually transmitted. Do not generalize one species to all Mycoplasma or Ureaplasma findings.",
+    "url": "https://www.cdc.gov/mgen/about/"
+  },
+  {
+    "area": "Primary care",
+    "title": "C. difficile",
+    "aliases": [
+      "c diff",
+      "cdiff"
+    ],
+    "group": "Infections",
+    "body": "C. difficile spreads through spores. Soap and water handwashing and appropriate environmental cleaning are important.",
+    "url": "https://www.cdc.gov/c-diff/prevention/index.html"
+  },
+  {
+    "area": "Prevention",
+    "title": "Capvaxive",
+    "aliases": [
+      "pcv21",
+      "pneumococcal vaccine",
+      "capvacince"
+    ],
+    "group": "Pneumococcal vaccine",
+    "body": "PCV21 targets pneumococcal disease. Eligibility and next steps depend on age, risk and prior vaccination. It does not prevent every cause of pneumonia.",
+    "url": "https://www.cdc.gov/pneumococcal/hcp/vaccine-recommendations/index.html"
+  },
+  {
+    "area": "Prevention",
+    "title": "Tetanus",
+    "aliases": [
+      "tdap",
+      "td"
+    ],
+    "group": "Immunization",
+    "body": "After primary vaccination, adult boosters are generally due every ten years. Check wound guidance separately.",
+    "url": "https://www.cdc.gov/tetanus/hcp/vaccine-recommendations/"
+  },
+  {
+    "area": "Prevention",
+    "title": "MMR",
+    "aliases": [
+      "measles"
+    ],
+    "group": "Immunization",
+    "body": "The routine childhood series has two doses. Adult recommendations depend on immunity and risk. Three doses are not the routine series.",
+    "url": "https://www.cdc.gov/measles/hcp/vaccine-considerations/"
+  },
+  {
+    "area": "Prevention",
+    "title": "Mumps outbreak",
+    "aliases": [
+      "third mmr dose"
+    ],
+    "group": "Immunization",
+    "body": "Public health authorities may recommend a third MMR dose for groups at increased risk during a mumps outbreak.",
+    "url": "https://www.cdc.gov/mumps/hcp/vaccine-considerations/specific-groups.html"
+  },
+  {
+    "area": "Prevention",
+    "title": "Shingrix",
+    "aliases": [
+      "shingles",
+      "shingles vaccine"
+    ],
+    "group": "Immunization",
+    "body": "A two-dose series for eligible adults. Check age, immune status and prior doses.",
+    "url": "https://www.cdc.gov/shingles/vaccines/"
+  },
+  {
+    "area": "Prevention",
+    "title": "A1C monitoring",
+    "aliases": [
+      "a1c",
+      "hba1c"
+    ],
+    "group": "Diabetes",
+    "body": "Testing is often every three months after treatment changes or when goals are unmet, and every six months when stable and meeting goals.",
+    "url": "https://www.cdc.gov/diabetes/treatment/your-diabetes-care-schedule.html"
+  },
+  {
+    "area": "Prevention",
+    "title": "Kidney testing",
+    "aliases": [
+      "microalbumin",
+      "uacr"
+    ],
+    "group": "Diabetes",
+    "body": "Annual kidney checks are common in diabetes. Urine albumin and blood-based kidney function tests assess different aspects. Timing depends on diabetes type and clinical history.",
+    "url": "https://www.cdc.gov/kidney-disease/testing/"
+  },
+  {
+    "area": "Prevention",
+    "title": "Mammography",
+    "aliases": [
+      "mammogram"
+    ],
+    "group": "Screening",
+    "body": "USPSTF recommends screening every two years for average-risk women ages 40 through 74. Higher-risk patients may need different plans.",
+    "url": "https://www.uspreventiveservicestaskforce.org/home/getfilebytoken/zmvjborz6pkcGVzgcP5nCw#page=1"
+  },
+  {
+    "area": "Prevention",
+    "title": "Colorectal screening",
+    "aliases": [
+      "ifobt",
+      "fit",
+      "colonoscopy"
+    ],
+    "group": "Screening",
+    "body": "USPSTF recommends screening average-risk asymptomatic adults ages 45 through 75. Annual FIT is one option.",
+    "url": "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening"
+  },
+  {
+    "area": "Prevention",
+    "title": "AAA screening",
+    "aliases": [
+      "aaa"
+    ],
+    "group": "Screening",
+    "body": "USPSTF recommends a one-time ultrasound for men aged 65–75 who have ever smoked. Other groups have different guidance.",
+    "url": "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/abdominal-aortic-aneurysm-screening"
+  },
+  {
+    "area": "Prevention",
+    "title": "Medicare wellness",
+    "aliases": [
+      "annual wellness visit",
+      "medicare"
+    ],
+    "group": "Coverage",
+    "body": "The Medicare yearly wellness visit is a prevention planning visit, distinct from a routine physical. Check eligibility and prior visits. Coverage is generally once every 12 months.",
+    "url": "https://www.medicare.gov/coverage/yearly-wellness-visits"
+  },
+  {
+    "area": "Prevention",
+    "title": "Medicare Pap screening",
+    "aliases": [
+      "pap",
+      "pelvic"
+    ],
+    "group": "Coverage",
+    "body": "Medicare covers eligible cervical and vaginal screening, generally every 24 months or more often under specific risk criteria. Age 65 alone does not determine coverage.",
+    "url": "https://www.medicare.gov/coverage/cervical-vaginal-cancer-screenings"
+  }
+]

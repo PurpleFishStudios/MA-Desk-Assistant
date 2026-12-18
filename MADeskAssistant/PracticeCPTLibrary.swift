@@ -64,12 +64,37 @@ enum PracticeCPTLibrary {
         codes.first { $0.code == value }
     }
 
+    private static let aliases = [
+        "36415": "blood draw phlebotomy",
+        "81002": "ua urine dipstick",
+        "87880": "rapid strep throat",
+        "90471": "vaccine administration first shot",
+        "90472": "immunization administration additional shot",
+        "96372": "im injection subq shot",
+        "93000": "ecg ekg",
+        "69210": "ear wax earwax removal"
+    ]
+
+    private static func tokens(_ text: String) -> [Substring] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }
+    }
+
     static func matches(_ query: String) -> [PracticeCPTCode] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !text.isEmpty else { return codes }
-        return codes.filter {
-            $0.code.contains(text) || $0.label.lowercased().contains(text) || $0.group.lowercased().contains(text)
-        }
+        if let exact = code(text) { return [exact] }
+        let terms = tokens(text)
+        guard !terms.isEmpty else { return [] }
+        return codes.compactMap { item -> (PracticeCPTCode, Int)? in
+            let vocabulary = tokens([item.code, item.label, item.group, aliases[item.code] ?? ""].joined(separator: " "))
+            var score = item.label.lowercased().contains(text) ? 5 : 0
+            for term in terms {
+                if vocabulary.contains(term) { score += 2 }
+                else if term != "im", vocabulary.contains(where: { $0.hasPrefix(term) }) { score += 1 }
+                else { return nil }
+            }
+            return (item, score)
+        }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     static func lookupReply(for term: String) -> String {

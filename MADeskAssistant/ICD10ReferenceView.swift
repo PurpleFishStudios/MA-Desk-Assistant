@@ -4,7 +4,7 @@ import ICD10CM
 struct ICD10ReferenceView: View {
     @State private var store: ICD10Store?
     @State private var query = ""
-    @State private var hits: [SearchHit] = []
+    @State private var hits: [ICDBrowseHit] = []
     @State private var selectedCode: String?
     @State private var detail: CodeDetail?
     @State private var status: String?
@@ -13,7 +13,6 @@ struct ICD10ReferenceView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
-    private let searchOptions = SearchOptions(useSynonyms: false)
 
     /// iPhone (compact width): search and results fill the screen, and a
     /// code opens full-screen with "‹ Results". iPad and Mac keep the
@@ -60,7 +59,7 @@ struct ICD10ReferenceView: View {
             do {
                 try await Task.sleep(nanoseconds: 120_000_000)
                 try Task.checkCancellation()
-                let found = try await store.searchAsync(text, limit: 25, options: searchOptions)
+                let found = try await ICDBrowseHit.search(text, in: store)
                 try Task.checkCancellation()
                 hits = found
                 status = found.isEmpty ? "No matches. Try a different term or code." : nil
@@ -236,6 +235,7 @@ struct ICD10ReferenceView: View {
                             Text(hit.code.longDescription)
                                 .font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Text(hit.reason).font(.caption).foregroundStyle(.secondary)
                             if hit.code.requiresMoreCharacters || hit.isIncomplete {
                                 Label("More specificity required", systemImage: "exclamationmark.triangle")
                                     .font(.caption)
@@ -300,8 +300,16 @@ struct ICD10ReferenceView: View {
         }
     }
 
-    @ViewBuilder
     private var detailContent: some View {
+        ICDCodeDetail(detail: detail, selectedCode: $selectedCode)
+    }
+}
+
+struct ICDCodeDetail: View {
+    let detail: CodeDetail?
+    @Binding var selectedCode: String?
+
+    @ViewBuilder var body: some View {
         if let detail {
             VStack(alignment: .leading, spacing: 14) {
                 Text(detail.code.code)

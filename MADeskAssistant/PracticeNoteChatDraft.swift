@@ -186,6 +186,8 @@ enum PracticeNoteChatRouter {
         if text.range(of: #"^(?:please\s+)?(?:add|attach)\s+(?:an?\s+)?icd[- ]?10\b"#, options: .regularExpression) != nil {
             return .explainICD
         }
+        // An uncertain symptom is neither a new finding nor a request to erase one.
+        if PracticeNoteTemplate.hasUncertainty(text) { return nil }
         if let edit = findingEdit(text, source: source) {
             return edit
         }
@@ -812,6 +814,10 @@ enum PracticeNoteTemplate {
         return false
     }
 
+    static func hasUncertainty(_ text: String) -> Bool {
+        text.range(of: #"\b(?:possible|possibly|suspected|maybe|rule\s+out|r/o)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     private static func isDenied(endingAt index: String.Index, in text: String) -> Bool {
         let before = String(text[..<index])
         let sentence = before.components(separatedBy: CharacterSet(charactersIn: ".!?")).last ?? before
@@ -821,7 +827,8 @@ enum PracticeNoteTemplate {
         } else {
             window = " " + sentence + " "
         }
-        return [" no ", " denies ", " denied ", " without ", " negative "].contains { window.contains($0) }
+        return hasUncertainty(window) ||
+            window.range(of: #"\b(?:no|not|never|denies|denied|without|negative|(?:doesn|don|didn|hasn|isn)['’]t)\b"#, options: .regularExpression) != nil
     }
 
     private static func isProtectedLine(_ line: String) -> Bool {

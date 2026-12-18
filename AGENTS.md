@@ -43,3 +43,6 @@ Use the root FEATURE_MAP.md as the working index. Preserve the historical Claude
 4. Package upgrades or removals (WhisperKit pin, ICD10CM path).
 5. Git commits, pushes, branches, PRs.
 6. Anything that sends clinical text off the device.
+
+## Automatic feature checks
+For every change apply [skill selection and repair rules](docs/skills/automation.md) alongside the workflows above. Select and read relevant installed skills without waiting for Sebastian to name them. Link each changed behavior to a reusable test in FEATURE_MAP.md and register the test in scripts/verify.sh. Exercise affected UI on isolated synthetic fixtures where available. Report gaps explicitly. Keep scheduled reviews read-only unless Sebastian authorizes a specific repair. All approval boundaries above still apply.

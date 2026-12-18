@@ -1811,7 +1811,7 @@ struct ContentView: View {
         .onChange(of: assistant.activeProfileID) { oldProfile, _ in
             showingDashboard = true
             performer.stop()
-            speech.stop()
+            speech.discardForProfileSwitch()
             // A turn still running belongs to the profile that sent it. File it
             // there as stopped before canceling, so it never shows up in the
             // new profile's thread.
@@ -1960,10 +1960,12 @@ struct ContentView: View {
                     }
                     .padding(.vertical, 14)
                 }
-                .defaultScrollAnchor(.bottom)
+                // Keep the viewport independent of the transcript's ideal size.
+                .frame(minHeight: 0, maxHeight: .infinity)
+                .defaultScrollAnchor(.top, for: .alignment)
                 .mask(LinearGradient(stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.045),
+                    .init(color: .black, location: 0.012),
                     .init(color: .black, location: 0.98),
                     .init(color: .clear, location: 1)
                 ], startPoint: .top, endPoint: .bottom))
@@ -2086,16 +2088,24 @@ struct ContentView: View {
     }
 
     private var homeWorkspace: some View {
+        // A command changes the Home contents, never the window's proposed size.
+        GeometryReader { viewport in
+            homeLayout
+                .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
+        }
+    }
+
+    private var homeLayout: some View {
         VStack(spacing: 0) {
-            Group {
+            ZStack {
                 if focusedHome {
                     focusedConversation
-                        .transition(messageEntrance)
                 } else {
                     dashboard
                 }
             }
-            .animation(.easeOut(duration: 0.32), value: focusedHome)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .clipped()
 
             // Pinned bottom area: dock, input bar, then folded voice settings.
             // iPhone and iPad use the floating tab bar (DeskTabBar) for
@@ -2111,6 +2121,7 @@ struct ContentView: View {
             .padding(.top, 10)
             .padding(.bottom, compactHome ? 10 : 14)
             .frame(maxWidth: .infinity)
+            .layoutPriority(1)
             .background(
                 // Soft fade into the bottom of the background instead of a dark band.
                 LinearGradient(
@@ -2577,6 +2588,7 @@ struct ContentView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 32)
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("You: \(text)")
     }
 
@@ -2587,6 +2599,7 @@ struct ContentView: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("MA Desk: \(text)")
     }
 
@@ -2659,6 +2672,8 @@ struct ContentView: View {
                             .foregroundStyle(.white.opacity(0.7))
                     }
                     Text(speech.liveText.isEmpty ? speech.status : speech.liveText)
+                        .lineLimit(2)
+                        .truncationMode(.head)
                         .font(.system(size: 22, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2977,6 +2992,12 @@ struct ContentView: View {
             readReplies = enabled
             if enabled { speech.stop() }
             finishTurn(input, enabled ? "Spoken replies are on." : "Spoken replies are off.", state: .idle)
+            return
+        }
+
+        if !chatMemory.awaitingNote, let fact = CareTopic.reply(input) {
+            assistant.commandText = ""
+            finishTurn(input, fact, state: .idle)
             return
         }
 

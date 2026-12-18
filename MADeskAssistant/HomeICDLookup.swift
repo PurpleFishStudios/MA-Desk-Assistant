@@ -40,7 +40,7 @@ final class HomeICDLookup {
         if store == nil { store = try ICD10Store() }
         guard let store else { return "The local ICD-10-CM database could not open." }
         try Task.checkCancellation()
-        let hits = try await store.searchAsync(term, limit: 8, options: SearchOptions(useSynonyms: false))
+        let hits = try await ICDBrowseHit.search(term, in: store, limit: 8)
         try Task.checkCancellation()
         guard !hits.isEmpty else {
             return "No local ICD-10-CM matches for ‘\(term)’. Try a more specific documented term or exact code.\n\nSource: Installed ICD10CM database. No AI code was substituted."
@@ -112,7 +112,7 @@ final class HomeICDLookup {
 
         // Spelling correction and relaxed fallback can return loosely related
         // entries. A code is attached only when every meaningful word in the
-        // term appears in its description (a one-letter typo is allowed).
+        // term appears in its description.
         // Filler words such as "with" or "male" never count as a match.
         let words = Self.meaningfulWords(in: term)
         guard !words.isEmpty else {
@@ -155,57 +155,18 @@ final class HomeICDLookup {
         "today", "since", "about", "for", "the", "who"
     ]
 
-    /// Lowercased words of 4+ letters that are not filler words.
+    /// Lowercased words of 3+ letters that are not filler words.
     static func meaningfulWords(in term: String) -> [String] {
         term.lowercased()
             .split(whereSeparator: { !$0.isLetter })
             .map(String.init)
-            .filter { $0.count >= 4 && !fillerWords.contains($0) }
+            .filter { $0.count >= 3 && !fillerWords.contains($0) }
     }
 
-    /// True when every word appears in the description, as a whole word, as
-    /// part of a word ("cough" in "coughing"), or one letter off for words of
-    /// 5+ letters ("lukemia" for "leukemia").
+    /// Allow approximate retrieval for browsing only. Attachment requires whole words.
     static func describes(_ description: String, allOf words: [String]) -> Bool {
-        let descriptionWords = description.lowercased()
-            .split(whereSeparator: { !$0.isLetter })
-            .map(String.init)
-        return words.allSatisfy { word in
-            descriptionWords.contains { candidate in
-                candidate == word
-                    || candidate.contains(word)
-                    || (word.count >= 5 && isOneEditApart(word, candidate))
-            }
-        }
-    }
-
-    /// True when the words differ by one inserted, removed, or changed letter.
-    private static func isOneEditApart(_ first: String, _ second: String) -> Bool {
-        let a = Array(first)
-        let b = Array(second)
-        guard abs(a.count - b.count) <= 1 else { return false }
-        var i = 0
-        var j = 0
-        var edits = 0
-        while i < a.count && j < b.count {
-            if a[i] == b[j] {
-                i += 1
-                j += 1
-                continue
-            }
-            edits += 1
-            if edits > 1 { return false }
-            if a.count > b.count {
-                i += 1
-            } else if a.count < b.count {
-                j += 1
-            } else {
-                i += 1
-                j += 1
-            }
-        }
-        edits += (a.count - i) + (b.count - j)
-        return edits <= 1
+        let tokens = Set(description.lowercased().split { !$0.isLetter }.map(String.init))
+        return !words.isEmpty && words.allSatisfy(tokens.contains)
     }
 }
 
@@ -217,4 +178,59 @@ struct ICDReferenceMatch: Equatable {
 struct ICDReferenceLookup: Equatable {
     var matches: [ICDReferenceMatch]
     var note: String?
+}
+
+/// Manual reference browsing only. Never used by referenceMatches or note attachment.
+struct ICDBrowseHit {
+    let code: ICD10Code
+    let isIncomplete: Bool
+    let reason: String
+
+    static func search(_ query: String, in store: ICD10Store, limit: Int = 25) async throws -> [Self] {
+        let normalized = query.lowercased()
+            .replacingOccurrences(of: #"\b(left|right)[- ]sided\b"#, with: "$1", options: .regularExpression)
+        let words = normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let sides: Set<String> = ["left", "right", "bilateral"]
+        let requested = sides.intersection(words)
+        let compact = normalized.filter { !$0.isWhitespace }
+        let isCode = compact.range(of: #"^[a-z][0-9][a-z0-9]\.?[a-z0-9]{0,4}$"#, options: .regularExpression) != nil
+        let term = isCode ? compact : normalized
+        let options = SearchOptions(useSynonyms: false, correctSpelling: !isCode, relaxedFallback: false)
+        let direct = try await store.searchAsync(term, limit: limit, options: options)
+        try Task.checkCancellation()
+        var results = [Self]()
+        var seen = Set<String>()
+        func add(_ code: ICD10Code, incomplete: Bool, reason: String) {
+            let tokens = code.longDescription.lowercased().split { !$0.isLetter }.map(String.init)
+            guard requested.isEmpty || requested == sides.intersection(tokens),
+                  seen.insert(code.code).inserted else { return }
+            results.append(Self(code: code, isIncomplete: incomplete, reason: reason))
+        }
+        for hit in direct {
+            let reason: String
+            switch hit.kind {
+            case .exactCode: reason = "Exact code"
+            case .codePrefix: reason = "Code prefix"
+            case .description: reason = "Description"
+            default: reason = "Index • \(hit.matchedText)"
+            }
+            add(hit.code, incomplete: hit.isIncomplete, reason: reason)
+        }
+        // Index terms such as Pain > ear resolve to a parent. Expand only that
+        // exact index phrase, never an approximation or a partial word match.
+        let base = words.filter { !sides.contains($0) }
+        if requested.count == 1, !base.isEmpty, results.count < limit {
+            let parents = try await store.searchAsync(base.joined(separator: " "), limit: 8,
+                options: SearchOptions(useSynonyms: false, correctSpelling: false, relaxedFallback: false))
+            try Task.checkCancellation()
+            for parent in parents where parent.code.requiresMoreCharacters {
+                let tokens = parent.matchedText.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+                guard tokens.sorted() == base.sorted() else { continue }
+                for child in try store.lookup(parent.code.code)?.children ?? [] {
+                    add(child, incomplete: child.requiresMoreCharacters, reason: "Under \(parent.code.code) • \(parent.matchedText)")
+                }
+            }
+        }
+        return Array(results.prefix(limit))
+    }
 }

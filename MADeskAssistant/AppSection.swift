@@ -8,6 +8,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case plants
     case icd10
     case cpt
+    case clinicalTools
     case localAI
     case dictation
     case settings
@@ -24,6 +25,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .plants: return "Face Lab"
         case .icd10: return "ICD-10 Reference"
         case .cpt: return "CPT Reference"
+        case .clinicalTools: return "Clinical Tools"
         case .dictation: return "Dictation Test"
         case .localAI: return "Local AI"
         case .settings: return "Settings"
@@ -40,6 +42,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .plants: return "face.smiling"
         case .icd10: return "cross.case.fill"
         case .cpt: return "list.bullet.rectangle"
+        case .clinicalTools: return "stethoscope"
         case .dictation: return "waveform"
         case .localAI: return "brain.head.profile"
         case .settings: return "gearshape.fill"

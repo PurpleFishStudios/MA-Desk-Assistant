@@ -148,6 +148,12 @@ final class HomeSpeech {
         status = reason
     }
 
+    func discardForProfileSwitch() {
+        stop(reason: "Voice is off.")
+        latest = ""
+        liveText = ""
+    }
+
     private func beginSession() {
         let id = UUID()
         sessionID = id

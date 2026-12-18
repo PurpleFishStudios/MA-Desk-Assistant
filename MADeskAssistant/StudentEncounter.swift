@@ -44,7 +44,7 @@ final class StudentEncounter: Identifiable {
         if sentences.count > 4 { review.append("Source excerpt includes the first four sentences.") }
 
         // Only suggest reference searches for unambiguous mentions.
-        let uncertain = #"no|not|never|denies|denied|without|negative|resolved|absent|family|mother|father|hx|history|possible|suspected|rule out|r/o|vs|versus|declined|pending|planned|ordered|if"#
+        let uncertain = #"no|not|never|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|isn['’]t|denies|denied|without|negative|resolved|absent|family|mother|father|hx|history|possible|possibly|maybe|suspected|rule out|r/o|vs|versus|declined|pending|planned|ordered|if"#
         func affirmed(_ pattern: String) -> Bool {
             let hits = sentences.map {
                 $0.replacingOccurrences(of: "without abnormal findings", with: "normal exam", options: .caseInsensitive)

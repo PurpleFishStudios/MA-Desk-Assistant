@@ -102,7 +102,6 @@ Async Home replies check `assistant.activeProfileID == profile` before showing o
 6. Anything that sends clinical text off the device.
 
 ## Known suspected bugs (read in code, not yet tested)
-- **ICD auto-lookup:** `meaningfulWords` drops 3-letter words (ear, arm, eye, hip, leg), so "ear pain" matches on "pain" alone. `describes` accepts substring matches ("ache" in "headache").
 - **Home AI general questions:** "what does HPI stand for?" got a reply about the blank note instead of the answer (seen Dec 6). The prompt leans hard on the open case.
 - **Safety footer repeats** on every AI reply in the thread.
 - **Face Lab:** CPU stays high with Reduce Motion on (needs a Time Profiler run).
@@ -116,6 +115,16 @@ The following scenarios are requirements. See the checkpoint report for executed
 - Expected behavior: accept a query, display loading and results, distinguish errors from successful responses, and support ICD-10 lookup through the established reference engine.
 - Dependencies to inspect: navigation, AI services, active profile, ICD10CM package.
 - Verification: submit a synthetic query, test ICD-10 lookup, cancellation, unavailable model and offline behavior. Confirm no cross-profile context leakage.
+
+## Code Finder
+
+Open the magnifying glass in the CPT or ICD-10 toolbar. AppShellView presents FinderAccess from CodeFinderView.swift. ICD-10-CM, CPT and HCPCS Level II share a query. ICD results use the local store with relaxed fallback and unapproved synonyms disabled. ICDCodeDetail is shared with ICD10ReferenceView. HomeICDLookup requires whole words including three-letter sites for automatic description matching. This filter cannot validate clinical context.
+
+PracticeCPTLibrary ranks whole terms and prefixes across labels, groups and aliases in the 26-entry teaching subset. The same search serves Home and the CPT picker. FinderRules scopes stars and the ten most recent code identifiers by profile. Encounter text and suggestions live only in the open finder. Switching profile changes view identity. Apple Foundation Models can suggest draft phrases to search after review. No automatic note changes originate in the finder.
+
+ICDBrowseHit in HomeICDLookup.swift handles manual Home, ICD Reference and Code Finder search. It filters explicit laterality and can expand an exact index parent to a matching child for one requested side. This path does not attach codes. Automatic attachment continues to use referenceMatches separately.
+
+HCPCSLibrary.swift loads HCPCS-2026-10.tsv locally. The HCPCS scope and All search descriptions, code prefixes and exact codes. Results are limited to 50. Saved HCPCS identifiers start with HCPCS/ to distinguish them from ICD codes. The prefix is omitted on copy. No HCPCS note attachment, billing validation or automatic updates.
 
 ## ICD-010 — ICD-10-CM reference
 - Purpose: provide accurate, locally available medical coding reference information.
@@ -224,3 +233,44 @@ The app removes recognized coding instructions before drafting the title, chief 
 For each feature, maintain: ID; implementation status; user entry point; source paths; symbols; dependencies; data ownership; expected behavior; failure states; test identifiers; verification command; last verified commit; known issues.
 
 Allowed status labels: proposed, implemented-unverified, verified-at-commit, blocked, deprecated. A passing build is not equivalent to verified behavior.
+
+## Clinical Tools (working tree, ad14850)
+AppSection.swift and AppShellView.swift expose Clinical Tools through the sidebar, toolbar and compact Home menu. ClinicalToolsView.swift and ClinicalLibrary.swift provide abbreviation search and caution filters. ClinicalStudyView.swift and ClinicalStudy.swift add 100 unvalidated study cards, optional on-device keyword extraction, spoken names, temporary stars, flashcards, fixed-unit practice math, insulin education and two clarithromycin interaction examples. All state is temporary and reset by profile identity. Online links are optional and DailyMed search sends the selected catalog name to DailyMed when opened. No chart integration or general interaction screening. Tests/Tools/main.swift runs via scripts/verify.sh.
+
+### Phase 2 • Medication details
+DrugLabel.swift loads bundled DrugLabels.json by generic name. ClinicalStudyView shows the selected product and route separately from the example brand. DrugLabelView presents versioned DailyMed excerpts and current-label links. Loratadine and fexofenadine use MedlinePlus summaries for mechanism and side effects and OTC Do not use text. Static extracts omit tables, figures and some sections. No clinical sign-off or automatic updates. Tests/Tools checks coverage, identity, warning text, routes and selected use regressions. Verify both built bundles include the JSON.
+
+### Phase 3 • Converters
+DeskConversion.swift and DeskConverterView.swift provide nine offline measurement categories in Clinical Tools. Categories and source changes clear input. Target changes retain the value. ClinicalStudyView keeps multi-input dosage exercises separate. Decimal-point input only. US customary volume uses the US liquid gallon of 231 cubic inches. Percent strength is weight per volume only. No patient data, medication selection or device settings. Tests/Tools runs with scripts/verify.sh.
+
+### Phase 4 • Dosage math
+DoseLesson.swift shares unit setup, calculation and answer grading across nine fictional exercise topics. DoseLessonView.swift provides Calculator and Practice inside ClinicalStudyView. Each focused set has three problems and the mixed set has 27. First-try scores exclude hints, retries and reveals. All state stays in the current profile-scoped view. No persistence, dosage selection or clinical rounding. Tests/Tools/main.swift checks independent answer values, units and session behavior via scripts/verify.sh.
+
+### Phase 5 • IV study and insulin label practice
+InfusionStudy.swift and InfusionStudyView.swift add six IV calculations, 18 fictional questions and an exact mg/mL comparison under IV study. Insulin study covers eight fixed label comparisons across strength, product, device, missing information and transfer concerns. No dose selection, pen conversion, pump programming or clinical authorization. ClinicalStudyView scopes progress to the current tool and profile. Tests/Tools/main.swift runs via scripts/verify.sh.
+
+### Phase 6 • Flashcards & quizzes
+MedicationTutor.swift and MedicationTutorView.swift support filtered sets, self-rating, four-choice quizzes and missed-card review. ClinicalStudyView retains the product-label sheet. Optional on-device speech selects a choice for confirmation. The local model selects a coaching strategy from a fixed list with offline fallback. No transcript reaches the model. No saved scores. The profile-scoped view discards study state on exit. Tests/Tools/main.swift runs from scripts/verify.sh.
+
+### Phase 7 • Interaction study
+InteractionLibrary.swift and InteractionStudyView.swift replace the two-example Boolean check with 193 selected unordered label examples. ClinicalStudyView hosts a five-name comparison and a six-question practice set. Class membership is explicit. Unknown pairs remain unchecked. The library is educational, static and incomplete. Current DailyMed links may differ from the bundled source version. The tool never evaluates actual timing, patient factors or IV compatibility. No list persistence or medication changes. Tests/Tools/main.swift and scripts/verify.sh check the catalog pair space and scoring.
+
+### Dermatology and primary care study
+ClinicalStudyView routes to CareStudyView.swift, CareStudy.swift and CareTopics.json. Selected US controlled examples, class filters, temporary vitals and label arithmetic. ContentView handles study prompts outside note intake. Tests/Tools covers offline lookups and math.
+
+### Home command layout and profile changes
+ContentView.homeWorkspace bounds the transcript and pins commandPanel. Run bash Tests/Window/home-layout.sh in a Mac graphical session for synthetic geometry checks. HomeSpeech discards transcript state on a profile change. AppShellView resets PracticeCasesView by profile and case removal uses profileCases. Tests/Security/profile-boundary.sh guards these paths.
+
+## Automated coverage index
+
+These are test entry points, not verification results. Run [the verifier](docs/VERIFICATION.md) on the current tree. Only Sebastian confirms manual behavior.
+
+| Feature | Automated evidence | Remaining walkthrough |
+|---|---|---|
+| NAV-001, HOME-001 | Tests/Window/check.sh and home-layout.sh, scripts/simulator-smoke.sh | Resize, minimize, keyboard and navigation |
+| VOICE-001 | Tests/Voice/*.swift via scripts/voice-check.sh | Real microphone, denial, playback and interruption |
+| PROFILE-001, TASK-001 | Tests/Security/check.sh and profile-boundary.sh | Switch profiles mid-task and mid-capture |
+| DOC-001, DOC-002, DATA-001 | claude/tests/main.swift and Tests/Clinical/Drafts.swift | Review draft and saved case isolation |
+| ICD-010, CPT, HCPCS | Tests/Clinical/ICD.swift and Finder.swift | Search, copy and switch profiles |
+| Clinical Tools and study | Tests/Tools/main.swift | Keyboard, scoring and reset on exit |
+| AI-001 | No live model suite | Exercise unavailable model and cancellation |

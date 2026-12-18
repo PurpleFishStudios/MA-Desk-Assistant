@@ -20,7 +20,7 @@ struct AppShellView: View {
 
     /// Tools that live in the top toolbar (Figma: Local AI, Dictation,
     /// Face Lab, Settings). Daily-work sections live in the Home dock instead.
-    private let toolbarSections: [AppSection] = [.localAI, .dictation, .plants, .settings]
+    private let toolbarSections: [AppSection] = [.clinicalTools, .localAI, .dictation, .plants, .settings]
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -237,6 +237,7 @@ struct AppShellView: View {
                 activeProfileName: assistant.selectedUser,
                 requestedNoteID: $requestedNoteID
             )
+            .id(assistant.activeProfileID)
 
         case .tasks:
             TasksView(assistant: assistant)
@@ -250,9 +251,16 @@ struct AppShellView: View {
 
         case .icd10:
             ICD10ReferenceView()
+                .modifier(FinderAccess(profile: assistant.activeProfileID))
+                .id(assistant.activeProfileID)
+
+        case .clinicalTools:
+            ClinicalToolsView().id(assistant.activeProfileID)
 
         case .cpt:
             CPTReferenceView()
+                .modifier(FinderAccess(profile: assistant.activeProfileID))
+                .id(assistant.activeProfileID)
 
         case .dictation:
             DictationTestView(profileName: assistant.selectedUser)
