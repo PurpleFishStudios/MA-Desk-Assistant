@@ -1752,7 +1752,6 @@ struct ContentView: View {
                 homeWorkspace
             }
         }
-        .desktopMinSize(width: chatOnly ? 0 : 900, height: chatOnly ? 0 : 740)
         .sheet(item: $homeSheet) { sheet in
             NavigationStack {
                 ScrollView {
@@ -2246,14 +2245,18 @@ struct ContentView: View {
                     Button {
                         onOpen(section)
                     } label: {
-                        HStack(spacing: 8) {
-                            Image("Dock-\(section.rawValue)")
-                                .renderingMode(.template)
-                                .accessibilityHidden(true)
-                                .foregroundStyle(DeskTheme.accent)
-                            Text(section == .practiceCases ? "Practice cases" : DeskTabBar.shortTitle(for: section))
-                                .font(.system(size: 14, weight: .medium))
-                                .lineLimit(1)
+                        let icon = Image("Dock-\(section.rawValue)")
+                            .renderingMode(.template)
+                            .foregroundStyle(DeskTheme.accent)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                icon
+                                Text(section == .practiceCases ? "Practice cases" : DeskTabBar.shortTitle(for: section))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            icon
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
@@ -2262,6 +2265,7 @@ struct ContentView: View {
                         .contentShape(.rect(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(section.title)
                     .help("Open \(section.title)")
                 }
             }

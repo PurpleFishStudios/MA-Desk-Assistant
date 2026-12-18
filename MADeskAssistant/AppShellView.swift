@@ -47,8 +47,6 @@ struct AppShellView: View {
         }
         .tint(DeskTheme.accent)
         .preferredColorScheme(.dark)
-        // Mac window minimum only; iPad uses the full screen.
-        .desktopMinSize(width: 1_000, height: 740)
         .environment(dictation)
         .task {
             await localAI.prepareIfNeeded()

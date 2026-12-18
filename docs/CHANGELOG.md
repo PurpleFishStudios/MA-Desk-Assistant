@@ -3,6 +3,8 @@ Record verified changes only. This kit does not assert a release or a completed 
 
 ## Unreleased
 
+- Mac window sizing. New windows default to 1,000 × 740 points with a 720 × 540 content minimum. Home dock buttons can fall back to accessible icons. Run `bash Tests/Window/check.sh` for source checks. A synthetic split view using the scene modifiers restored at 760 × 592 after minimization. Full app walkthrough pending.
+
 - Profile isolation. With fictional Alpha and Beta lists, startup, rename and removal previously overwrote Alpha. Recreating Blue reused its ID. Task saves now use the loaded owner, new profiles use UUIDs, and duplicate renames are rejected. Existing IDs are unchanged. Run `bash Tests/Security/check.sh` for eight in-memory checks and source checks for clipboard handling and raw save logging.
 - Student Encounter uses two-minute local clipboard writes on iOS and warns about the shared clipboard on Mac. Removed raw Add Case error logging. Device confirmation pending.
 - Home returns to idle eyes when a new draft follows a reply. All 16 expression rules passed in Tests/Voice/TypingFace.swift. Live typing and profile switching remain unconfirmed.
