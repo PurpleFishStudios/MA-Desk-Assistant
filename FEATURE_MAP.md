@@ -274,3 +274,6 @@ These are test entry points, not verification results. Run [the verifier](docs/V
 | ICD-010, CPT, HCPCS | Tests/Clinical/ICD.swift and Finder.swift | Search, copy and switch profiles |
 | Clinical Tools and study | Tests/Tools/main.swift | Keyboard, scoring and reset on exit |
 | AI-001 | No live model suite | Exercise unavailable model and cancellation |
+
+### Simulator interactions
+Tests/UI/Interactions.swift exercises HOME-001 empty input and recovery, PROFILE-001 draft isolation and relaunch, and NAV-001 navigation through CPT Code Finder search and saved codes. Run [the isolated suite](docs/VERIFICATION.md#simulator-interaction-suite). These checks cover specific paths only. Live speech, on-device models and manual confirmation remain separate.

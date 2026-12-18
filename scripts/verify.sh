@@ -135,6 +135,7 @@ else
 fi
 [[ ${1:-} == --portable ]] && exit "$result"
 run xcodebuild -version || block "Select full Xcode for builds"
+simBuilt=no
 for sdk in macosx iphonesimulator; do
     dest=platform=macOS
     [[ $sdk == iphonesimulator ]] && dest='generic/platform=iOS Simulator'
@@ -142,9 +143,22 @@ for sdk in macosx iphonesimulator; do
         report BLOCKED "$sdk build requires the listed dependencies and SDK"
     elif run xcodebuild -project "$project" -scheme MADeskAssistant -configuration Debug -destination "$dest" -clonedSourcePackagesDirPath "$cache" -disableAutomaticPackageResolution -skipPackageUpdates CODE_SIGNING_ALLOWED=NO build; then
         report PASS "$sdk build"
+        if [[ $sdk == iphonesimulator ]]; then simBuilt=yes; fi
     else
         report FAIL "$sdk build failed. Check Xcode diagnostics and cached packages against $lock"
     fi
 done
+if [[ $simBuilt != yes ]]; then
+    report BLOCKED "XCUITest requires the simulator build"
+elif run env MA_SOURCE_PACKAGES="$cache" bash scripts/ui-tests.sh; then
+    report PASS "iPhone XCUITest interactions"
+else
+    uiStatus=$?
+    if [[ $uiStatus == 2 ]]; then
+        report BLOCKED "XCUITest prerequisites unavailable"
+    else
+        report FAIL "XCUITest interactions (exit $uiStatus)"
+    fi
+fi
 echo "Overall exit $result"
 exit "$result"

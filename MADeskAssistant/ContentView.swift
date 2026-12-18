@@ -2737,6 +2737,7 @@ struct ContentView: View {
                             }
                         )
                     )
+                    .accessibilityIdentifier("home.command")
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
                     .disabled(speech.isListening || speech.isStarting)

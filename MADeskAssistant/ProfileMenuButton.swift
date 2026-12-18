@@ -43,6 +43,7 @@ struct ProfileMenuButton: View {
             )
         }
         .menuIndicator(.hidden)
+        .accessibilityIdentifier("home.profile")
         .help("Profile: \(assistant.selectedUser)")
         .accessibilityLabel("Profile: \(assistant.selectedUser), \(assistant.statusTitle)")
         .accessibilityHint("Opens the profile menu to switch profiles.")
