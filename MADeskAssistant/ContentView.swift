@@ -156,14 +156,19 @@ final class AssistantViewModel {
     private let quietModeStorageKey = "maDeskAssistant.quietMode"
     private let sleepingStorageKey = "maDeskAssistant.sleeping"
 
-    var selectedUser = "Sebastian" {
-        willSet {
-            guard newValue != selectedUser else { return }
-            saveTasks(forProfileName: selectedUser)
-        }
-
-        didSet {
-            guard oldValue != selectedUser else { return }
+    // Nil until the first load. A rename or removal can invalidate the old display name.
+    private var loadedTaskOwnerID: String?
+    private var selectedName = ""
+    var selectedUser: String {
+        get { selectedName }
+        set {
+            guard newValue != selectedName else { return }
+            guard !profileID(for: newValue).isEmpty else {
+                responseText = "Select a profile with a unique name."
+                return
+            }
+            saveTasks()
+            selectedName = newValue
             // Settings can switch profiles while the chat view is absent.
             commandText = ""
             responseText = Self.welcomeMessage
@@ -462,15 +467,14 @@ final class AssistantViewModel {
     }
 
     private func profileID(for profileName: String) -> String {
-        profiles.first(where: {
-            $0.displayName == profileName
-        })?.id ?? profiles.first?.id ?? "guest"
+        let matches = profiles.filter { $0.displayName == profileName }
+        return matches.count == 1 ? matches[0].id : ""
     }
 
     func addProfile(named name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let id = trimmed.lowercased().replacingOccurrences(of: " ", with: "-")
+        let id = UUID().uuidString.lowercased()
         guard !profiles.contains(where: { $0.id == id || $0.displayName.compare(trimmed, options: .caseInsensitive) == .orderedSame }) else {
             responseText = "A profile named \(trimmed) already exists."
             return
@@ -484,10 +488,17 @@ final class AssistantViewModel {
 
     func removeProfile(_ profile: DeskProfile) {
         guard profiles.count > 1 else { return }
-        profiles.removeAll { $0.id == profile.id }
+        let remaining = profiles.filter { $0.id != profile.id }
+        guard let next = remaining.first(where: { candidate in
+            remaining.filter { $0.displayName == candidate.displayName }.count == 1
+        }) else {
+            responseText = "Add a profile with a unique name before removing this one."
+            return
+        }
+        profiles = remaining
         DeskProfile.save(profiles)
         if selectedUser == profile.displayName {
-            selectedUser = profiles[0].displayName
+            selectedUser = next.displayName
         }
         responseText = "Removed profile \(profile.displayName). Its saved notes stay in the data store and are not deleted."
         characterState = .idle
@@ -496,6 +507,12 @@ final class AssistantViewModel {
     func renameActiveProfile(to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let index = profiles.firstIndex(where: { $0.displayName == selectedUser }) else { return }
+        guard !profiles.indices.contains(where: {
+            $0 != index && profiles[$0].displayName.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) else {
+            responseText = "A profile named \(trimmed) already exists."
+            return
+        }
         profiles[index].displayName = trimmed
         DeskProfile.save(profiles)
         selectedUser = trimmed
@@ -503,18 +520,13 @@ final class AssistantViewModel {
         characterState = .happy
     }
 
-    private func tasksStorageKey(for profileName: String) -> String {
-        "\(tasksStorageKeyPrefix)\(profileID(for: profileName))"
-    }
-
-    private var tasksStorageKey: String {
-        tasksStorageKey(for: selectedUser)
-    }
-
     private func loadSavedData() {
         let defaults = UserDefaults.standard
         profiles = DeskProfile.load()
-        selectedUser = defaults.string(forKey: selectedUserStorageKey) ?? profiles.first?.displayName ?? "Sebastian"
+        let saved = defaults.string(forKey: selectedUserStorageKey) ?? ""
+        selectedName = profileID(for: saved).isEmpty
+            ? profiles.first(where: { !profileID(for: $0.displayName).isEmpty })?.displayName ?? ""
+            : saved
         eyeColorName = defaults.string(forKey: "maDeskAssistant.eyeColor") ?? "Cyan"
         isQuietMode = defaults.bool(forKey: quietModeStorageKey)
         isSleeping = defaults.bool(forKey: sleepingStorageKey)
@@ -523,7 +535,10 @@ final class AssistantViewModel {
 
     private func loadTasksForSelectedProfile() {
         let defaults = UserDefaults.standard
-        guard let savedTasksData = defaults.data(forKey: tasksStorageKey),
+        let owner = activeProfileID
+        loadedTaskOwnerID = owner.isEmpty ? nil : owner
+        guard !owner.isEmpty,
+              let savedTasksData = defaults.data(forKey: tasksStorageKeyPrefix + owner),
               let decodedTasks = try? JSONDecoder().decode([DeskTask].self, from: savedTasksData) else {
             tasks = []
             return
@@ -532,12 +547,9 @@ final class AssistantViewModel {
     }
 
     func saveTasks() {
-        saveTasks(forProfileName: selectedUser)
-    }
-
-    private func saveTasks(forProfileName profileName: String) {
-        guard let encodedTasks = try? JSONEncoder().encode(tasks) else { return }
-        UserDefaults.standard.set(encodedTasks, forKey: tasksStorageKey(for: profileName))
+        guard let owner = loadedTaskOwnerID,
+              let encodedTasks = try? JSONEncoder().encode(tasks) else { return }
+        UserDefaults.standard.set(encodedTasks, forKey: tasksStorageKeyPrefix + owner)
     }
 
     func saveSettings() {

@@ -161,7 +161,8 @@ struct PracticeCasesView: View {
     }
 
     private var profileCases: [PracticeCase] {
-        cases.filter {
+        guard !normalizedProfileID.isEmpty else { return [] }
+        return cases.filter {
             ($0.ownerProfileID ?? "guest").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedProfileID
         }
     }
@@ -533,6 +534,10 @@ struct PracticeCasesView: View {
     }
 
     private func addCase() {
+        guard !normalizedProfileID.isEmpty else {
+            errorMessage = "Select a profile with a unique name before adding a case."
+            return
+        }
         let item = PracticeCase(
             identifier: "DEMO-\(UUID().uuidString.prefix(8))",
             title: "\(PracticeCaseCode.make(age: nil, sex: nil)) — New case",
@@ -549,7 +554,6 @@ struct PracticeCasesView: View {
         } catch {
             modelContext.rollback()
             errorMessage = "Save error: \(error.localizedDescription)"
-            print("SwiftData Add Case Error: \(error)")
         }
     }
     

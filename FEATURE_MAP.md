@@ -31,13 +31,13 @@ Merged from the working copy of [the earlier map](claude/feature-map.md). Earlie
 | Entry point | `MADeskAssistantApp.swift` | SwiftData container for `PracticeCase` and `PracticeCodeReference` |
 | Navigation | `AppShellView.swift`, `AppSection.swift`, `DeskTabBar.swift` | `NavigationSplitView`. Mac uses separate toolbar capsules. On iPhone and iPad, `NativeDeskTabs` wraps UIKit’s `UITabBar` for system selection effects across Cases, Tasks, ICD-10, CPT, and Ask (Home). The `.plants` section currently hosts Face Lab |
 | Theme | `DeskTheme.swift` | Abyss navy background, cyan accent, glass cards, `.deskScreen()`, `.deskCard()` |
-| Profiles | `ContentView.swift` (`DeskProfile`, `AssistantViewModel.activeProfileID`), `ProfileMenuButton.swift` | Profiles and tasks are stored in UserDefaults, keyed by profile ID |
+| Profiles | `ContentView.swift` (`DeskProfile`, `AssistantViewModel.activeProfileID`), `ProfileMenuButton.swift` | Profiles live in UserDefaults. Tasks save under the loaded owner ID. New profiles get UUIDs. Reusing a removed name does not restore its records. |
 
 ## Pages
 | Page | Main file | Supporting files |
 |---|---|---|
 | Home (chat, eyes, dock) | `ContentView.swift` | `HomeChatThread.swift` (per-profile conversation thread, in memory only), `HomeConversationMemory.swift` (turn routing, short model memory), `HomeCaseConversation.swift`, `HomeCaseRecallView.swift`, `HomePracticeNoteController.swift` (chat edits to notes, undo/redo), `HomeSpeech.swift` (input), `DeskPerformer.swift` (playback and Pong), `HomeICDLookup.swift` |
-| Student Encounter | `StudentEncounterView.swift`, `StudentEncounter.swift` | Practice Cases sheet. In-memory drafts reset on profile switch. One encounter per line in batch mode. Local reference matches and optional on-device summary. Fictional checks in `claude/tests/main.swift`. |
+| Student Encounter | `StudentEncounterView.swift`, `StudentEncounter.swift` | Practice Cases sheet. In-memory drafts reset on profile switch. One encounter per line in batch mode. Local reference matches and optional on-device summary. iOS copies stay local and expire after two minutes. Mac shows a shared clipboard notice. Fictional checks in `claude/tests/main.swift`. |
 | Practice Cases / SOAP notes | `PracticeCasesView.swift` (holds the `@Model` types) | `PracticeNoteChatDraft.swift`, `PracticeNoteRubric.swift`, `PracticeTemplateEditor.swift`, `PracticeTemplateLibrary.swift`, `PracticeVitals.swift`, `PracticeCPTLibrary.swift`, `PracticeCodeSuggester.swift`, `PracticeNotePDFExporter.swift`, `DeskDraftTools.swift` |
 | Tasks | `TasksView.swift` | `DeskTask` lives in `ContentView.swift` |
 | Timers | `TimersView.swift` | `DeskTimerAlerts.swift` (notifications and sound), `DeskTimer` lives in `ContentView.swift` |

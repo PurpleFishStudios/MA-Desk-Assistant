@@ -4,6 +4,7 @@ import FoundationModels
 import AppKit
 #else
 import UIKit
+import UniformTypeIdentifiers
 #endif
 
 struct StudentEncounterView: View {
@@ -126,13 +127,21 @@ struct StudentEncounterView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     #else
-                    UIPasteboard.general.string = text
+                    UIPasteboard.general.setItems(
+                        [[UTType.utf8PlainText.identifier: text]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)]
+                    )
                     #endif
                     copied = title
                 }
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Copy \(title)")
             }
+            #if os(macOS)
+            Text("Copy uses the shared clipboard. Other apps and linked devices may see this text.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            #endif
             if let edit {
                 TextField("No excerpt found · Add documented details", text: edit, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
