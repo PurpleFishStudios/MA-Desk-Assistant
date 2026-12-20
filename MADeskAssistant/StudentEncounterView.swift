@@ -124,8 +124,7 @@ struct StudentEncounterView: View {
                 Spacer()
                 Button(copied == title ? "Copied" : "Copy") {
                     #if os(macOS)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
+                    guard DeskClipboard.copy(text) else { return }
                     #else
                     UIPasteboard.general.setItems(
                         [[UTType.utf8PlainText.identifier: text]],
@@ -138,7 +137,7 @@ struct StudentEncounterView: View {
                 .accessibilityLabel("Copy \(title)")
             }
             #if os(macOS)
-            Text("Copy uses the shared clipboard. Other apps and linked devices may see this text.")
+            Text("Other apps on this Mac can read the shared clipboard. Copies do not expire automatically.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             #endif

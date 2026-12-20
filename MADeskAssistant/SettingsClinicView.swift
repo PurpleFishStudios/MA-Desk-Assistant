@@ -26,7 +26,6 @@ struct DeskEyeColor: Identifiable, Hashable {
 
 struct SettingsClinicView: View {
     @Bindable var assistant: AssistantViewModel
-    @AppStorage("deskReadReplies") private var readReplies = false
     @State private var newName = ""
     @State private var rename = ""
 
@@ -39,7 +38,7 @@ struct SettingsClinicView: View {
                     systemImage: "gearshape.fill"
                 )
 
-                Toggle("Read Home replies aloud when the mic is off", isOn: $readReplies)
+                Toggle("Read Home replies aloud when the mic is off", isOn: $assistant.readReplies)
                 DeskVoiceSettings()
                 GroupBox("Resting glow color") {
                     VStack(alignment: .leading, spacing: 10) {

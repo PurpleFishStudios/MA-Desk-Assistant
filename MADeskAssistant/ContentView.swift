@@ -171,7 +171,7 @@ final class AssistantViewModel {
         set {
             guard newValue != selectedName else { return }
             guard !profileID(for: newValue).isEmpty else {
-                responseText = "Select a profile with a unique name."
+                responseText = "Select a profile with a unique name and ID."
                 return
             }
             saveTasks()
@@ -189,6 +189,11 @@ final class AssistantViewModel {
     }
 
     var characterState: CharacterState = .idle
+
+    var readReplies: Bool {
+        get { ProfileSpeech.shared[activeProfileID] }
+        set { ProfileSpeech.shared[activeProfileID] = newValue }
+    }
     var commandText = ""
     var responseText = AssistantViewModel.welcomeMessage
     static let welcomeMessage = "I'm here. The note stays as it is until you ask me to change it."
@@ -482,9 +487,24 @@ final class AssistantViewModel {
         return taskPrefixes.contains { normalized.hasPrefix($0) }
     }
 
+    func acceptsReply(for profile: String, request: UUID, current: UUID?) -> Bool {
+        !profile.isEmpty && request == current && activeProfileID == profile
+    }
+
     private func profileID(for profileName: String) -> String {
-        let matches = profiles.filter { $0.displayName == profileName }
-        return matches.count == 1 ? matches[0].id : ""
+        Self.uniqueOwner(named: profileName, in: profiles)
+    }
+
+    // Case ownership ignores whitespace and case. Retain the original ID for
+    // existing task keys, but reject collisions under the case-store rules.
+    private static func uniqueOwner(named name: String, in profiles: [DeskProfile]) -> String {
+        let matches = profiles.filter { $0.displayName == name }
+        guard matches.count == 1, let id = matches.first?.id else { return "" }
+        let owner = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !owner.isEmpty, profiles.filter({
+            $0.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == owner
+        }).count == 1 else { return "" }
+        return id
     }
 
     func addProfile(named name: String) {
@@ -503,10 +523,11 @@ final class AssistantViewModel {
     }
 
     func removeProfile(_ profile: DeskProfile) {
-        guard profiles.count > 1 else { return }
+        guard profiles.count > 1, !profile.id.isEmpty,
+              profileID(for: profile.displayName) == profile.id else { return }
         let remaining = profiles.filter { $0.id != profile.id }
         guard let next = remaining.first(where: { candidate in
-            remaining.filter { $0.displayName == candidate.displayName }.count == 1
+            !Self.uniqueOwner(named: candidate.displayName, in: remaining).isEmpty
         }) else {
             responseText = "Add a profile with a unique name before removing this one."
             return
@@ -522,7 +543,7 @@ final class AssistantViewModel {
 
     func renameActiveProfile(to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = profiles.firstIndex(where: { $0.displayName == selectedUser }) else { return }
+        guard !activeProfileID.isEmpty, !trimmed.isEmpty, let index = profiles.firstIndex(where: { $0.displayName == selectedUser }) else { return }
         guard !profiles.indices.contains(where: {
             $0 != index && profiles[$0].displayName.caseInsensitiveCompare(trimmed) == .orderedSame
         }) else {
@@ -1750,7 +1771,6 @@ struct ContentView: View {
     @State private var showVoiceSettings = false
     @State private var performer = DeskPerformer()
     @AppStorage("deskVoice") private var replyVoice = DeskVoice.defaultVoice
-    @AppStorage("deskReadReplies") private var readReplies = false
     @State private var speech = HomeSpeech()
     @State private var homeVisible = false
     @State private var expressionResetTask: Task<Void, Never>?
@@ -1816,7 +1836,7 @@ struct ContentView: View {
         .onChange(of: assistant.isSleeping) { _, asleep in
             if asleep { performer.stop() }
         }
-        .onChange(of: readReplies) { _, enabled in
+        .onChange(of: assistant.readReplies) { _, enabled in
             if !enabled { performer.stop() }
         }
         .onChange(of: assistant.isQuietMode) { _, quiet in
@@ -2373,7 +2393,7 @@ struct ContentView: View {
                 .foregroundStyle(DeskTheme.accent.opacity(0.9))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Read replies aloud when the mic is off", isOn: $readReplies)
+            Toggle("Read replies aloud when the mic is off", isOn: $assistant.readReplies)
                 .toggleStyle(.switch)
                 .font(.caption)
             DeskVoiceSettings()
@@ -2634,7 +2654,7 @@ struct ContentView: View {
     /// short memory. Callers have already checked that the reply belongs to
     /// the profile that is active now.
     private func recordTurn(user: String, reply: String, clip: DeskClip? = nil) {
-        if readReplies && !assistant.isQuietMode && !assistant.isSleeping && !speech.isListening
+        if assistant.readReplies && !assistant.isQuietMode && !assistant.isSleeping && !speech.isListening
             && ![CharacterState.refusal, .humming].contains(assistant.characterState) {
             performer.speak(reply, clip: clip)
         }
@@ -2808,19 +2828,19 @@ struct ContentView: View {
                 .glassEffect(.regular, in: Capsule())
 
                 Button {
-                    readReplies.toggle()
+                    assistant.readReplies.toggle()
                 } label: {
-                    Image(systemName: readReplies ? "speaker.wave.2.fill" : "speaker.slash")
+                    Image(systemName: assistant.readReplies ? "speaker.wave.2.fill" : "speaker.slash")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(readReplies ? DeskTheme.accent : Color.primary)
+                        .foregroundStyle(assistant.readReplies ? DeskTheme.accent : Color.primary)
                         .frame(width: 46, height: 46)
-                        .glassEffect(.regular.tint(readReplies ? DeskTheme.accent.opacity(0.18) : nil).interactive(), in: Circle())
+                        .glassEffect(.regular.tint(assistant.readReplies ? DeskTheme.accent.opacity(0.18) : nil).interactive(), in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Spoken replies")
-                .accessibilityValue(readReplies ? "On" : "Off")
-                .help(readReplies ? "Turn off spoken replies" : "Read replies aloud when the mic is off")
+                .accessibilityValue(assistant.readReplies ? "On" : "Off")
+                .help(assistant.readReplies ? "Turn off spoken replies" : "Read replies aloud when the mic is off")
 
                 Button {
                     toggleHomeVoice()
@@ -3017,7 +3037,7 @@ struct ContentView: View {
                              "turn off voice": false, "turn voice off": false, "voice off": false]
         if !chatMemory.awaitingNote, let enabled = voiceCommands[voiceCommand] {
             assistant.commandText = ""
-            readReplies = enabled
+            assistant.readReplies = enabled
             if enabled { speech.stop() }
             finishTurn(input, enabled ? "Spoken replies are on." : "Spoken replies are off.", state: .idle)
             return
@@ -3031,7 +3051,7 @@ struct ContentView: View {
 
         if !chatMemory.awaitingNote, let clip = DeskClip.spokenRequest(input) {
             assistant.commandText = ""
-            if fromVoice && readReplies && !assistant.isQuietMode { speech.stop() }
+            if fromVoice && assistant.readReplies && !assistant.isQuietMode { speech.stop() }
             finishTurn(input, clip.caption, state: .idle, clip: clip)
             return
         }
@@ -3309,18 +3329,18 @@ struct ContentView: View {
                     personName: name
                 )
                 try Task.checkCancellation()
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 assistant.responseText = answer
                 assistant.characterState = .happy
                 recordTurn(user: input, reply: answer)
             } catch is CancellationError {
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 let stopped = "On-device reply stopped. Nothing was saved to a practice case."
                 assistant.responseText = stopped
                 assistant.characterState = .idle
                 recordTurn(user: input, reply: stopped)
             } catch {
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 let failed = """
                 The on-device model could not answer: \(error.localizedDescription)
 
@@ -3356,8 +3376,7 @@ struct ContentView: View {
 
                 try Task.checkCancellation()
 
-                guard requestID == id,
-                      assistant.activeProfileID == profile else {
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else {
                     return
                 }
 
@@ -3369,15 +3388,14 @@ struct ContentView: View {
                 assistant.characterState = .idle
                 recordTurn(user: user, reply: reply)
             } catch is CancellationError {
-                if requestID == id, assistant.activeProfileID == profile {
+                if assistant.acceptsReply(for: profile, request: id, current: requestID) {
                     let stopped = "ICD-10-CM search canceled."
                     assistant.responseText = stopped
                     assistant.characterState = .idle
                     recordTurn(user: user, reply: stopped)
                 }
             } catch {
-                guard requestID == id,
-                      assistant.activeProfileID == profile else {
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else {
                     return
                 }
 
@@ -3446,18 +3464,18 @@ struct ContentView: View {
                     lookup: homeICDLookup
                 )
                 try Task.checkCancellation()
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 assistant.responseText = message
                 assistant.characterState = .happy
                 recordTurn(user: user, reply: message)
             } catch is CancellationError {
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 let stopped = "Stopped. Check Practice Cases before starting another draft. A note is saved only if it is listed there."
                 assistant.responseText = stopped
                 assistant.characterState = .idle
                 recordTurn(user: user, reply: stopped)
             } catch {
-                guard requestID == id, assistant.activeProfileID == profile else { return }
+                guard assistant.acceptsReply(for: profile, request: id, current: requestID) else { return }
                 let failed = """
                 The practice note could not be finished:
                 \(error)

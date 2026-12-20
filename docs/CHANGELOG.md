@@ -3,6 +3,8 @@ Record verified changes only. This kit does not assert a release or a completed 
 
 ## Unreleased
 
+- Phase 1 privacy. Added inactive-window covers, profile-specific spoken replies and explicit Mac-local copies without automatic expiration to protect later clipboard contents. Fictional regressions reproduced Guest seeing unassigned cases and duplicate IDs inheriting speech settings. Practice Cases now excludes unassigned records and profile selection rejects ambiguous ownership. No model changes or record migration. See `Tests/Security/persisted.sh`.
+
 - Mac Home walkthrough. Reproduced a crash during accessibility hierarchy reads. ContentView groups selectable chat text before applying the speaker label. Tests/Window/check.sh guards both message types. In a separate full Mac build, 13 consecutive commands retained focus, including zoom and restore. Front Desk opened with a fresh thread and accepted the next command. User confirmation pending.
 
 - Home keeps the command bar visible and aligns short conversations at the top. The isolated Mac layout test passed at two sizes. See the Mac Home walkthrough above.

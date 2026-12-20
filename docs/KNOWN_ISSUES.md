@@ -24,7 +24,7 @@ ICD-001 is out of scope for the dependency migration. Do not publish ICD10CM unt
 | ICD-002 | Confirmed external relative package path. Manifest and SQLite header present locally. | Verify an authorized clean checkout, resource version and content after a separately approved portability decision. |
 | ICD-003 | HomeICDLookup.meaningfulWords drops tokens shorter than four characters. describes permits substring matches. | Test “ear pain” against unrelated pain descriptions and “ache” against “headache”. Incorrect attachment remains unconfirmed. |
 | TEST-001 | One application target. The manual simulator workflow omits the standalone harness. | Run synthetic rules on every change independently of the database. |
-| PROFILE-001 | Profile guards exist. The harness does not exercise delayed results or store isolation. | Complete an A → B switch while an A request is pending and check both histories. |
+| PROFILE-001 | Isolated tests cover persisted case lists and the delayed Home result guard. Live model scheduling and device snapshots remain unverified. | Complete an A → B switch while an A request is pending and check both histories. |
 | DOC-003 | notes.md describes FHIRStore and FHIRModels absent from current app dependencies. | Treat it and the older voice instructions as historical references. |
 
 ## Reports awaiting reproduction

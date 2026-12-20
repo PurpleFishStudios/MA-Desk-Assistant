@@ -163,7 +163,8 @@ struct PracticeCasesView: View {
     private var profileCases: [PracticeCase] {
         guard !normalizedProfileID.isEmpty else { return [] }
         return cases.filter {
-            ($0.ownerProfileID ?? "guest").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedProfileID
+            guard let owner = $0.ownerProfileID else { return false }
+            return owner.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedProfileID
         }
     }
 

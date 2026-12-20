@@ -95,7 +95,7 @@ if run swiftc -version; then
     if [[ ${1:-} != --portable ]]; then
         if run bash Tests/Window/home-layout.sh; then report PASS "Mac Home layout"; else report FAIL "Mac Home layout"; fi
     fi
-    for guard in Tests/Window/check.sh Tests/Security/profile-boundary.sh Tests/Security/check.sh; do
+    for guard in Tests/Window/check.sh Tests/Security/profile-boundary.sh Tests/Security/check.sh Tests/Security/persisted.sh; do
         if run bash "$guard"; then report PASS "$guard"; else report FAIL "$guard"; fi
     done
     if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/{ClinicalLibrary,ClinicalStudy,DeskConversion,DoseLesson,InfusionStudy,MedicationTutor,InteractionLibrary,DrugLabel,PracticeVitals,CareStudy}.swift Tests/Tools/main.swift -o "$tmp/tools" && run "$tmp/tools" MADeskAssistant/DrugLabels.json; then

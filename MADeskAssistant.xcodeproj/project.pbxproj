@@ -5,59 +5,9 @@
 	};
 	objectVersion = 77;
 	objects = {
-		AC7100000000000000000001 /* MADeskUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = AC7100000000000000000002;
-			buildPhases = (AC7100000000000000000003,);
-			buildRules = ();
-			dependencies = (AC7100000000000000000004,);
-			name = MADeskUITests;
-			productName = MADeskUITests;
-			productReference = AC7100000000000000000005;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
-		AC7100000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AC7100000000000000000006, AC7100000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		AC7100000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AC7100000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
-		AC7100000000000000000004 = {isa = PBXTargetDependency; target = DB1146CF3043968B00686D27; targetProxy = AC7100000000000000000009; };
-		AC7100000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MADeskUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		AC7100000000000000000008 = {isa = PBXBuildFile; fileRef = AC710000000000000000000A; };
-		AC7100000000000000000009 = {isa = PBXContainerItemProxy; containerPortal = DB1146C83043968B00686D27; proxyType = 1; remoteGlobalIDString = DB1146CF3043968B00686D27; remoteInfo = MADeskAssistant; };
-		AC710000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/UI/Interactions.swift; sourceTree = SOURCE_ROOT; };
-
-		AC7100000000000000000006 = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_BUNDLE_IDENTIFIER = PurplefishStudios.MADeskUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphonesimulator;
-				SUPPORTED_PLATFORMS = iphonesimulator;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = MADeskAssistant;
-			};
-			name = Debug;
-		};
-
-		AC7100000000000000000007 = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_BUNDLE_IDENTIFIER = PurplefishStudios.MADeskUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphonesimulator;
-				SUPPORTED_PLATFORMS = iphonesimulator;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = MADeskAssistant;
-			};
-			name = Release;
-		};
-
 
 /* Begin PBXBuildFile section */
+		AC7100000000000000000008 /* Tests/UI/Interactions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC710000000000000000000A /* Tests/UI/Interactions.swift */; };
 		DB07236A306CCB9B00206846 /* ICD10CM in Frameworks */ = {isa = PBXBuildFile; productRef = DB072369306CCB9B00206846 /* ICD10CM */; };
 		DB07236C306CCCB000206846 /* CREDITS.md in Resources */ = {isa = PBXBuildFile; fileRef = DB07236B306CCCB000206846 /* CREDITS.md */; };
 		DB275B3C306E2F8600CA78AB /* MA_Desk_Fictional_Case_Tester_Script.md in Resources */ = {isa = PBXBuildFile; fileRef = DB275B3B306E2F8600CA78AB /* MA_Desk_Fictional_Case_Tester_Script.md */; };
@@ -70,7 +20,19 @@
 		FAD001000000000000000000 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = FAD001000000000000000001 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		AC7100000000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB1146C83043968B00686D27 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DB1146CF3043968B00686D27;
+			remoteInfo = MADeskAssistant;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		AC7100000000000000000005 /* MADeskUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MADeskUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC710000000000000000000A /* Tests/UI/Interactions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/UI/Interactions.swift; sourceTree = SOURCE_ROOT; };
 		DB07236B306CCCB000206846 /* CREDITS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CREDITS.md; sourceTree = "<group>"; };
 		DB1146D03043968B00686D27 /* MADeskAssistant.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MADeskAssistant.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB275B3B306E2F8600CA78AB /* MA_Desk_Fictional_Case_Tester_Script.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MA_Desk_Fictional_Case_Tester_Script.md; sourceTree = "<group>"; };
@@ -115,7 +77,7 @@
 				DB07236B306CCCB000206846 /* CREDITS.md */,
 				DB1146D23043968B00686D27 /* MADeskAssistant */,
 				DB1146D13043968B00686D27 /* Products */,
-				AC710000000000000000000A,
+				AC710000000000000000000A /* Tests/UI/Interactions.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -123,7 +85,7 @@
 			isa = PBXGroup;
 			children = (
 				DB1146D03043968B00686D27 /* MADeskAssistant.app */,
-				AC7100000000000000000005,
+				AC7100000000000000000005 /* MADeskUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -131,6 +93,22 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AC7100000000000000000001 /* MADeskUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC7100000000000000000002 /* Build configuration list for PBXNativeTarget "MADeskUITests" */;
+			buildPhases = (
+				AC7100000000000000000003 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AC7100000000000000000004 /* PBXTargetDependency */,
+			);
+			name = MADeskUITests;
+			productName = MADeskUITests;
+			productReference = AC7100000000000000000005 /* MADeskUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		DB1146CF3043968B00686D27 /* MADeskAssistant */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DB1146DD3043968C00686D27 /* Build configuration list for PBXNativeTarget "MADeskAssistant" */;
@@ -166,7 +144,9 @@
 				LastSwiftUpdateCheck = 2660;
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
-					AC7100000000000000000001 = { TestTargetID = DB1146CF3043968B00686D27; };
+					AC7100000000000000000001 = {
+						TestTargetID = DB1146CF3043968B00686D27;
+					};
 					DB1146CF3043968B00686D27 = {
 						CreatedOnToolsVersion = 26.6;
 					};
@@ -215,6 +195,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		AC7100000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC7100000000000000000008 /* Tests/UI/Interactions.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DB1146CC3043968B00686D27 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -224,7 +212,45 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		AC7100000000000000000004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DB1146CF3043968B00686D27 /* MADeskAssistant */;
+			targetProxy = AC7100000000000000000009 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		AC7100000000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = PurplefishStudios.MADeskUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MADeskAssistant;
+			};
+			name = Debug;
+		};
+		AC7100000000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = PurplefishStudios.MADeskUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MADeskAssistant;
+			};
+			name = Release;
+		};
 		DB1146DB3043968C00686D27 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -448,6 +474,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AC7100000000000000000002 /* Build configuration list for PBXNativeTarget "MADeskUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC7100000000000000000006 /* Debug */,
+				AC7100000000000000000007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		DB1146CB3043968B00686D27 /* Build configuration list for PBXProject "MADeskAssistant" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

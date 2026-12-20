@@ -208,8 +208,7 @@ private struct CodeFinderView: View {
                 Spacer()
                 Button("Copy code", systemImage: "doc.on.doc") {
                     #if os(macOS)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(HCPCSLibrary.display(code), forType: .string)
+                    DeskClipboard.copy(HCPCSLibrary.display(code))
                     #else
                     UIPasteboard.general.setItems([["public.utf8-plain-text": HCPCSLibrary.display(code)]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
                     #endif
