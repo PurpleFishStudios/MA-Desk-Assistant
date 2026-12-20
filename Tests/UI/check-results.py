@@ -2,7 +2,7 @@
 import json
 import sys
 
-required = {"testDraftIsolationAndRelaunch", "testEmptyCommandAndRecovery", "testFinderSearchAndFavorite"}
+required = {"testPulseConversation", "testDockNavigation", "testDraftIsolationAndRelaunch", "testEmptyCommandAndRecovery", "testFinderSearchAndFavorite"}
 
 
 def cases(nodes):

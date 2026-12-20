@@ -72,6 +72,8 @@ Merged from the working copy of [the earlier map](claude/feature-map.md). Earlie
 | “Hum Ievan Polkka” or “Hum Levan Polka” | Humming animation and `PolkkaHum.wav` (6.72 seconds) |
 
 ## Home chat thread (how it works)
+
+- HOME-001 · Pulse uses a direct, curious voice in on-device chat. Standalone greetings, introductions, thanks and dad jokes work offline. `Tests/Pulse.swift` checks matching and prompt guidance via `scripts/verify.sh`. Generated tone needs a live model check. `Tests/Voice/TypingFace.swift` checks requests and typing resets for curious (greetings), excited (thanks), embarrassed (jokes), concerned (no note to check), and hyperfocused (ICD search). Preview in Expression Lab. `Tests/UI/Interactions.swift` checks the greeting, excited reply and profile switch in `testPulseConversation`.
 - `AssistantViewModel.chatThreads` (`HomeChatThreads`) holds one thread per profile ID. Not saved: clears on app quit.
 - Every finished Home reply goes through `ContentView.recordTurn(user:reply:)`, which updates both the thread and `chatMemory`. `pendingUserText` holds the message whose reply is still running.
 - Stopped turns (stop, profile switch) are stored with `isStopped`; they are shown but never used as the reply to revise.
@@ -277,3 +279,5 @@ These are test entry points, not verification results. Run [the verifier](docs/V
 
 ### Simulator interactions
 Tests/UI/Interactions.swift exercises HOME-001 empty input and recovery, PROFILE-001 draft isolation and relaunch, and NAV-001 navigation through CPT Code Finder search and saved codes. Run [the isolated suite](docs/VERIFICATION.md#simulator-interaction-suite). These checks cover specific paths only. Live speech, on-device models and manual confirmation remain separate.
+
+On iPad, Tests/UI/Interactions.swift checks the centered dock’s button alignment, width limit and Ask label in testDockNavigation. Run scripts/ui-tests.sh with the iPad device type in docs/VERIFICATION.md.

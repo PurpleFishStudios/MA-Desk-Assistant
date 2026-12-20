@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor
 final class Interactions: XCTestCase {
@@ -29,6 +30,25 @@ final class Interactions: XCTestCase {
         XCTAssertTrue(active.firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testPulseConversation() {
+        launch()
+        switchTo("Front Desk")
+        let field = app.textFields["home.command"]
+        tap(field)
+        field.typeText("Hey Pulse")
+        tap(app.buttons["Ask"])
+        let greeting = app.staticTexts["Hey, I’m Pulse! What are we diving into today?"]
+        XCTAssertTrue(greeting.waitForExistence(timeout: 8))
+        tap(field)
+        field.typeText("Look really excited")
+        tap(app.buttons["Ask"])
+        let excited = app.staticTexts["Oh, this is my favorite part!"]
+        XCTAssertTrue(excited.waitForExistence(timeout: 8))
+        switchTo("Guest")
+        XCTAssertTrue(excited.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(greeting.exists)
+    }
+
     func testEmptyCommandAndRecovery() {
         launch()
         tap(app.buttons["Ask"])
@@ -55,9 +75,38 @@ final class Interactions: XCTestCase {
         XCTAssertFalse((field.value as? String ?? "").contains("742193"))
     }
 
+    func testDockNavigation() {
+        launch()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            tap(app.tabBars.buttons["CPT"])
+            tap(app.tabBars.buttons["Ask, Home"])
+            XCTAssertTrue(app.textFields["home.command"].waitForExistence(timeout: 8))
+            return
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let ask = app.buttons["ipad.tab.home"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        XCTAssertEqual(ask.label, "Ask, Home")
+        let first = app.buttons["ipad.tab.practiceCases"]
+        XCTAssertEqual(ask.frame.midY, first.frame.midY, accuracy: 2)
+        XCTAssertEqual(ask.frame.maxX - first.frame.minX, 438, accuracy: 2)
+        XCTAssertEqual((first.frame.minX + ask.frame.maxX) / 2, app.frame.midX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(ask.frame.height, 44)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        tap(app.buttons["ipad.tab.cpt"])
+        XCTAssertTrue(app.buttons["ipad.tab.cpt"].isSelected)
+        tap(ask)
+        XCTAssertTrue(app.textFields["home.command"].waitForExistence(timeout: 8))
+    }
+
     func testFinderSearchAndFavorite() {
         launch()
-        tap(app.tabBars.buttons["CPT"])
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        tap(pad ? app.buttons["ipad.tab.cpt"] : app.tabBars.buttons["CPT"])
         tap(app.buttons["Code Finder"])
         let field = app.textFields["Code, symptom or procedure"]
         tap(app.segmentedControls.buttons["CPT"])
@@ -77,7 +126,7 @@ final class Interactions: XCTestCase {
         XCTAssertTrue(app.buttons["Star"].waitForExistence(timeout: 5))
         tap(app.buttons["Results"])
         tap(app.buttons["Done"])
-        tap(app.tabBars.buttons["Ask, Home"])
+        tap(pad ? app.buttons["ipad.tab.home"] : app.tabBars.buttons["Ask, Home"])
         XCTAssertTrue(app.textFields["home.command"].waitForExistence(timeout: 8))
     }
 }

@@ -38,6 +38,7 @@ enum CharacterState: String {
     case thinking
     case speaking
     case happy
+    case curious, excited, embarrassed, concerned, hyperfocused
     case alert
     case quiet
     case sleeping
@@ -49,7 +50,7 @@ enum CharacterState: String {
 
     var resetsForTyping: Bool {
         switch self {
-        case .happy, .cute, .hearts, .confused, .angry, .shocked, .error, .alert:
+        case .curious, .excited, .embarrassed, .concerned, .hyperfocused, .happy, .cute, .hearts, .confused, .angry, .shocked, .error, .alert:
             true
         case .idle, .thinking, .speaking, .sleeping, .quiet, .listening, .humming, .refusal:
             false
@@ -75,12 +76,18 @@ enum CharacterState: String {
         if let match = kaomoji[raw] { return match }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard text.split(separator: " ").count <= 7 else { return nil }
+        // Require a standalone request so descriptions of a face stay in the visit.
+        for state in [Self.curious, .excited, .embarrassed, .concerned, .hyperfocused, .idle] {
+            let word = state == .idle ? "ready" : state.rawValue
+            let pattern = "^(?:(?:look|act|be|get) (?:so |really |very )?\(word)|(?:(?:show me|make) (?:your |a |an )?)?\(word) (?:face|expression))$"
+            if text.range(of: pattern, options: .regularExpression) != nil { return state }
+        }
         let words: [(String, CharacterState)] = [
             ("angry", .angry), ("mad", .angry),
             ("confused", .confused), ("puzzled", .confused),
             ("shocked", .shocked), ("surprised", .shocked),
             ("thinking", .thinking),
-            ("happy", .happy), ("joyful", .happy), ("excited", .happy),
+            ("happy", .happy), ("joyful", .happy),
             ("sleepy", .sleeping),
             ("cute", .cute), ("uwu", .cute)
         ]
@@ -268,6 +275,18 @@ final class AssistantViewModel {
     }
 
     private func handleCommand(_ command: String, cases: [PracticeCase] = [], onUnrecognized: (() -> Void)? = nil) {
+        if let reply = Pulse.casualReply(to: command) {
+            responseText = reply
+            if command.contains("joke") || command.contains("pun") {
+                characterState = .embarrassed
+            } else if command.hasPrefix("thank") {
+                characterState = .excited
+            } else {
+                characterState = .curious
+            }
+            return
+        }
+
         if HomeTurnRouter.talksRatherThanCommands(command) {
             onUnrecognized?()
             return
@@ -299,9 +318,6 @@ final class AssistantViewModel {
 
         } else if command.contains("sleep mode") || command.contains("go to sleep") || command.contains("go sleep") {
             enableSleepMode()
-
-        } else if command.contains("tell me a joke") || command.contains("joke") {
-            tellJoke()
 
         } else if command.contains("show tasks") || command.contains("my tasks") || command.contains("show task list") {
             showTasks()
@@ -596,17 +612,6 @@ final class AssistantViewModel {
         isQuietMode = false
         saveSettings()
         responseText = "I'm here."
-        characterState = .happy
-    }
-
-    func tellJoke() {
-        let jokes = [
-            "Why did the cell go to therapy? It had too many issues with its membrane.",
-            "Why do biologists look forward to casual Fridays? They are allowed to wear genes.",
-            "What did one neuron say to another neuron? I think I am losing my mind.",
-            "Why did the medical student bring a ladder? To reach the next level of training."
-        ]
-        responseText = jokes.randomElement() ?? "I had a joke, but it divided by zero."
         characterState = .happy
     }
 
@@ -1184,8 +1189,11 @@ struct EyeFringe {
         case .idle, .humming: return EyeFringe(left: restingTint, right: rgb(0x3B6CFF), amplitude: 1.6, speed: 0.8)
         case .listening: return EyeFringe(left: rgb(0x2DD4BF), right: rgb(0x22D3EE), amplitude: 1.4, speed: 1.0)
         case .speaking:  return EyeFringe(left: rgb(0x38BDF8), right: rgb(0x5EEAD4), amplitude: 1.8, speed: 3.0)
-        case .happy:     return EyeFringe(left: rgb(0xFFB020), right: rgb(0xFF4FA0), amplitude: 2.4, speed: 2.2)
-        case .cute:      return EyeFringe(left: rgb(0xFF7AC8), right: rgb(0xB08CFF), amplitude: 2.0, speed: 1.4)
+        case .curious: return EyeFringe(left: .cyan, right: .purple, amplitude: 1.8, speed: 0.7)
+        case .concerned: return EyeFringe(left: .mint, right: .blue, amplitude: 0.7, speed: 0.4)
+        case .hyperfocused: return EyeFringe(left: restingTint, right: .cyan, amplitude: 1, speed: 0)
+        case .excited, .happy: return EyeFringe(left: rgb(0xFFB020), right: rgb(0xFF4FA0), amplitude: 2.4, speed: 2.2)
+        case .embarrassed, .cute: return EyeFringe(left: rgb(0xFF7AC8), right: rgb(0xB08CFF), amplitude: 2.0, speed: 1.4)
         case .thinking:  return EyeFringe(left: rgb(0xA78BFA), right: rgb(0x4F46E5), amplitude: 2.2, speed: 0.6, motion: .orbit)
         case .angry:     return EyeFringe(left: rgb(0xFF3B30), right: rgb(0xFF8A00), amplitude: 3.2, speed: 1.0, motion: .jitter)
         case .alert:     return EyeFringe(left: rgb(0xFBBF24), right: rgb(0xF97316), amplitude: 1.8, speed: 0.9)
@@ -1417,6 +1425,8 @@ struct CharacterView: View {
         return ZStack {
             if mood == .hearts {
                 Image(systemName: "heart.fill").resizable().scaledToFit().foregroundStyle(color)
+            } else if mood == .excited {
+                Image(systemName: "sparkle").resizable().scaledToFit().foregroundStyle(color)
             } else if shown == .orb {
                 // Original round eye shape, now a solid fill (white core or fringe color).
                 Capsule()
@@ -1459,6 +1469,16 @@ struct CharacterView: View {
             return FaceExpression(eyeScale: 1.04, spacing: 64)
         case .speaking:
             return FaceExpression(mouth: .open, spacing: 66)
+        case .curious:
+            return FaceExpression(left: .orb, right: .ring, spacing: 66)
+        case .excited:
+            return FaceExpression(mouth: .grin, eyeScale: 1.08, spacing: 68)
+        case .embarrassed:
+            return FaceExpression(left: .chevron, right: .chevron, mouth: .smile, eyeScale: 0.8)
+        case .concerned:
+            return FaceExpression(left: .uArc, right: .uArc, eyeScale: 0.85, spacing: 64)
+        case .hyperfocused:
+            return FaceExpression(eyeScale: 0.72, spacing: 52)
         case .happy:
             return Self.joyFaces.randomElement() ?? FaceExpression()
         case .cute:
@@ -1486,7 +1506,14 @@ struct CharacterView: View {
         face = expression(for: state)
 
         switch state {
-        case .refusal: break
+        case .refusal, .hyperfocused, .concerned: break
+        case .curious, .embarrassed:
+            if !reduceMotion && livelyFringe { motion.tilt = state == .curious ? 8 : -5 }
+        case .excited:
+            guard !reduceMotion, livelyFringe else { return }
+            motion.y = -8
+            try? await Task.sleep(for: .milliseconds(220))
+            if !Task.isCancelled { motion.y = 0 }
         case .hearts, .humming:
             guard !reduceMotion, livelyFringe else { return }
             while !Task.isCancelled {
@@ -3062,7 +3089,7 @@ struct ContentView: View {
             assistant.commandText = ""
             let reply = currentChatCase.map { PracticeNoteRubric.report(for: $0) }
                 ?? "No practice case is open, so there is nothing to check. Open a saved case or start a note first. Nothing was changed."
-            finishTurn(input, reply, state: .idle)
+            finishTurn(input, reply, state: currentChatCase == nil ? .concerned : .idle)
             return
         }
 
@@ -3142,6 +3169,12 @@ struct ContentView: View {
         case .hearts: return "♡ Right back at you!"
         case .refusal: return "I’m sorry, \(assistant.selectedUser). I’m afraid I can’t do that."
         case .thinking: return "(• •) Hmm, let me think…"
+        case .idle: return "Ready when you are."
+        case .curious: return "Okay, now I need to know how that works."
+        case .excited: return "Oh, this is my favorite part!"
+        case .embarrassed: return "Yep. I heard that pun too."
+        case .concerned: return "I’m listening. Let’s take it one step at a time."
+        case .hyperfocused: return "One thing at a time. I’m all in."
         case .happy: return "ヽ(^▽^)/ Yay!"
         case .cute: return "(UωU) Hehe."
         case .sleeping: return "(- -) So sleepy… say “wake up” if you need me."
@@ -3306,7 +3339,7 @@ struct ContentView: View {
 
         requestID = id
         isGenerating = true
-        assistant.characterState = .thinking
+        assistant.characterState = .hyperfocused
         assistant.responseText = "Searching the local ICD-10-CM database…"
 
         generationTask = Task { @MainActor in

@@ -118,3 +118,42 @@ struct HomeChatThreads: Equatable {
         return value.count > limit ? String(value.prefix(limit)) + "…" : value
     }
 }
+
+/// Shared by on-device chat and a few standalone replies that work offline.
+enum Pulse {
+    static let voice = """
+    You are Pulse (she/her), MA Desk Assistant’s curious, upbeat chat companion.
+    Lead with the answer. Explain things plainly and honestly, including what you don't know.
+    Let your enthusiasm show through a surprising connection or a quick example, then return to the question.
+    In relaxed small talk, occasionally slip in a playful pun or a groan-worthy dad joke. Don't force it.
+    For clinical topics, documentation, coding, safety, mistakes or distress, stay calm, direct and kind. No jokes or playful asides.
+    """
+
+    private static let jokes = [
+        "I tried to write a joke about a broken pencil. Pointless.",
+        "Why did the neuron get invited back? It made great connections.",
+        "I’m reading a book about anti-gravity. I can’t put it down.",
+        "My dad asked if I knew any good chemistry jokes. I said Na."
+    ]
+
+    static func casualReply(to input: String) -> String? {
+        let text = input.lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".!?")))
+        switch text {
+        case "hi", "hey", "hello", "hi pulse", "hey pulse", "hello pulse",
+             "hi, pulse", "hey, pulse", "hello, pulse":
+            return "Hey, I’m Pulse! What are we diving into today?"
+        case "who are you", "what's your name", "whats your name", "what is your name":
+            return "I’m Pulse, your MA Desk companion. I love a good science rabbit hole, but I’ll give you the short answer first."
+        case "thanks", "thank you", "thanks pulse", "thanks, pulse", "thank you pulse", "thank you, pulse":
+            return "Anytime! I’m rooting for you."
+        case "please tell me a joke", "tell me a joke, please", "tell me a joke please",
+             "joke", "dad joke", "tell me a joke", "tell me a dad joke", "tell me another joke",
+             "tell me a pun", "can you tell me a joke", "pulse, tell me a joke", "pulse tell me a joke":
+            return jokes.randomElement()
+        default:
+            return nil
+        }
+    }
+}

@@ -14,10 +14,50 @@ struct DeskTabBar: View {
 
     var body: some View {
         #if os(iOS)
-        NativeDeskTabs(selection: $selection)
-            .frame(maxWidth: 480)
-            .frame(height: 74)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            HStack(spacing: 0) {
+                ForEach(NativeDeskTabs.sections, id: \.self) { section in
+                    let active = (selection ?? .home) == section
+                    let title = Self.shortTitle(for: section)
+                    Button {
+                        selection = section
+                    } label: {
+                        VStack(spacing: 5) {
+                            Group {
+                                if section == .home {
+                                    DeskMiniEyes()
+                                } else {
+                                    Image(active && section == .practiceCases ? "Selected-practiceCases" : "Tab-\(section.rawValue)")
+                                        .renderingMode(.template)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 18)
+                                }
+                            }
+                            .frame(height: 20)
+                            Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(active ? DeskTheme.accent : Color(red: 0.61, green: 0.74, blue: 0.81))
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ipad.tab.\(section.rawValue)")
+                    .accessibilityLabel(Text(section == .home ? "Ask, Home" : title))
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(maxWidth: 460, minHeight: 70)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.2)).allowsHitTesting(false) }
             .frame(maxWidth: .infinity)
+        } else {
+            NativeDeskTabs(selection: $selection)
+                .frame(maxWidth: 480)
+                .frame(height: 74)
+                .frame(maxWidth: .infinity)
+        }
         #else
         EmptyView()
         #endif

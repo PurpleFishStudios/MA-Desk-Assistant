@@ -80,6 +80,11 @@ else
     echo "NOT RUN  Portable mode excludes ICD, package checks, graphical layout and app builds"
 fi
 if run swiftc -version; then
+    if run swiftc -swift-version 6 -module-cache-path "$tmp/cache" MADeskAssistant/HomeChatThread.swift Tests/Pulse.swift -o "$tmp/pulse" && run "$tmp/pulse"; then
+        report PASS "Pulse chat"
+    else
+        report FAIL "Pulse chat"
+    fi
     for required in Tests/Voice/{Clips,HomeTurnGateChecks,TypingFace}.swift; do
         [[ -s $required ]] || report FAIL "Missing required suite $required"
     done
@@ -150,8 +155,8 @@ for sdk in macosx iphonesimulator; do
 done
 if [[ $simBuilt != yes ]]; then
     report BLOCKED "XCUITest requires the simulator build"
-elif run env MA_SOURCE_PACKAGES="$cache" bash scripts/ui-tests.sh; then
-    report PASS "iPhone XCUITest interactions"
+elif run env MA_SOURCE_PACKAGES="$cache" bash scripts/ui-tests.sh "${MA_UI_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}"; then
+    report PASS "Simulator XCUITest interactions"
 else
     uiStatus=$?
     if [[ $uiStatus == 2 ]]; then
